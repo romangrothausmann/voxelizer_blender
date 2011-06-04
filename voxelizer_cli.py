@@ -1,5 +1,10 @@
 # -*- coding: utf-8 -*-
 
+###voxelizer_01.py --xyz 100 sphere_radius6_orig000.vtp
+###really takes ages... 
+###better use ITK (http://www.vtk.org/pipermail/vtkusers/2010-April/108431.html)
+##01: modified to write TIFs
+
 #Copyright 2010 by Julien Gout
 #
 #This program is free software: you can redistribute it and/or modify
@@ -175,7 +180,9 @@ def main():
 
     if not out_file:
         (root, ext) = os.path.splitext(sample_file)
-        out_file = root + ".vol.vtk"
+        #out_file = root + ".vol.vtk"
+        #out_file = root + ".tif"
+        out_file = root
         print_info(VERB, "Warning: No ouput file specified. Using '%s' as output file.\n"%out_file)
     if os.path.exists(out_file) and not overwrite_outfile:
         sys.stderr.write("Error: Out file '%s' already exits! Use option '-f' to overwrite.\n"%out_file)
@@ -210,6 +217,8 @@ def main():
     voxeler.SetSampleDimensions(resolution)
     #voxeler.SetScalarTypeToBit()
     #voxeler.SetScalarTypeToUnsignedChar()
+    #voxeler.SetScalarTypeToChar()
+    #voxeler.SetScalarType(VTK_CHAR)
     #voxeler.SetForegroundValue(1)
     #voxeler.SetBackgroundValue(0)
     voxeler.SetMaximumDistance(10)
@@ -217,12 +226,52 @@ def main():
     voxeler.Update()
     print_info(VERB, "  Done.     \n")
     
-    file = "voxelModel.vtk"
+
+#     imageCast = vtk.vtkImageCast()
+#     imageCast.SetOutputScalarTypeToChar()
+#     imageCast.SetInput(voxeler.GetOutput())
+
+    shiftScale = vtk.vtkImageShiftScale()
+    shiftScale.SetShift(0.0)
+    shiftScale.SetScale(255.0)
+    shiftScale.SetOutputScalarTypeToUnsignedChar()
+    shiftScale.SetInputConnection(voxeler.GetOutputPort())
+
     print_info(VERB, "* Write voxel data to '"+out_file+"'.\n")
-    aWriter = vtk.vtkDataSetWriter()
-    aWriter.SetInputConnection(voxeler.GetOutputPort())
-    aWriter.SetFileName(out_file)
+#     aWriter = vtk.vtkDataSetWriter()
+#     aWriter.SetInputConnection(voxeler.GetOutputPort())
+#     aWriter.SetFileName(out_file)
+
+#     aWriter = vtk.vtkImageWriter()
+#     aWriter.SetInputConnection(voxeler.GetOutputPort())
+#     aWriter.SetFileDimensionality(3)
+#     aWriter.SetFileName(out_file)
+
+    aWriter = vtk.vtkTIFFWriter()#If () are missing the error reported is:
+    ###ValueError: unbound method requires a vtkAlgorithm as the first argument
+    #or
+    ###ValueError: unbound method requires a vtkImageWriter as the first argument
+
+    #aWriter.SetInputConnection(voxeler.GetOutputPort())
+    aWriter.SetInputConnection(shiftScale.GetOutputPort())
+    aWriter.SetFileDimensionality(3)
+    aWriter.SetFileName(out_file + ".tif")
+    #aWriter.SetCompressionToPackBits ()
+
+#     aWriter = vtk.vtkMetaImageWriter()
+#     aWriter.SetFileDimensionality(3)
+#     aWriter.SetFileName(out_file)
+#     aWriter.SetInputConnection(shiftScale.GetOutputPort())
+#     #aWriter.SetInputConnection(imageCast.GetOutput())
+
+#     aWriter = vtk.vtkPNGWriter()
+#     aWriter.SetFileDimensionality(2)
+#     #aWriter.SetFileName(out_file)
+#     aWriter.SetFilePattern("VoxelModellerImage%04d.png")
+#     aWriter.SetInputConnection(shiftScale.GetOutputPort())
+
     aWriter.Write()
+
     print_info(VERB, "  Done.\n")
 
 
