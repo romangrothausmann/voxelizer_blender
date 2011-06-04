@@ -4,6 +4,7 @@
 ###really takes ages... 
 ###better use ITK (http://www.vtk.org/pipermail/vtkusers/2010-April/108431.html)
 ##01: modified to write TIFs
+##02: change to vtkPartialVolumeModeller -> has to be in c++!!!
 
 #Copyright 2010 by Julien Gout
 #
@@ -221,7 +222,7 @@ def main():
     #voxeler.SetScalarType(VTK_CHAR)
     #voxeler.SetForegroundValue(1)
     #voxeler.SetBackgroundValue(0)
-    voxeler.SetMaximumDistance(10)
+    #voxeler.SetMaximumDistance(10)
     voxeler.AddObserver("  ProgressEvent", print_vtk_progress)
     voxeler.Update()
     print_info(VERB, "  Done.     \n")
