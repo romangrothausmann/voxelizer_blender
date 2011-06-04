@@ -1,0 +1,13 @@
+export PYTHONPATH=/hmi/tmp/vtk/lib64/python2.5/site-packages/ && export PYTHONHOME=/hmi/tmp/python-2.6.2/ && export LD_LIBRARY_PATH=/hmi/tmp/vtk/lib/vtk-5.4/ && export PATH=/hmi/tmp/python-2.6.2/bin/:$PATH
+
+
+ftd@mitomo7:~/voxelizer/test> 
+~/programme/blender-2.49a-linux-glibc236-py26-x86_64/blender -b ~/voxelizer/test/voxelizer2_test_01.blend -P ~/voxelizer/voxelizer2_01.py
+a
+python ../voxelizer_01.py --xyz 100 sphere_radius6_orig000.vtp
+
+surface-check does not work on unstructured grids (vtu-files)
+python ../voxelizer_02.py --no-surface-check --xyz 10 sphere_radius6_orig000.vtu
+
+
+

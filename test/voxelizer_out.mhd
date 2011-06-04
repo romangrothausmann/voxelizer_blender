@@ -1,0 +1,13 @@
+ObjectType = Image
+NDims = 3
+BinaryData = True
+BinaryDataByteOrderMSB = False
+CompressedData = False
+TransformMatrix = 1 0 0 0 1 0 0 0 1
+Offset = -173 -78 -43
+CenterOfRotation = 0 0 0
+ElementSpacing = 1 1 1
+DimSize = 334 157 87
+AnatomicalOrientation = ???
+ElementType = MET_UCHAR
+ElementDataFile = voxelizer_out.raw

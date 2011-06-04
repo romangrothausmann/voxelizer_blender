@@ -1,0 +1,14 @@
+ObjectType = Image
+NDims = 3
+BinaryData = True
+BinaryDataByteOrderMSB = False
+CompressedData = True
+CompressedDataSize = 522262
+TransformMatrix = 1 0 0 0 1 0 0 0 1
+Offset = -2.0558 -1.36526 -0.923724
+CenterOfRotation = 0 0 0
+ElementSpacing = 0.0100082 0.0100159 0.00998621
+DimSize = 252 259 186
+AnatomicalOrientation = ???
+ElementType = MET_UCHAR
+ElementDataFile = torus_cup-with-hole_vol_aa_s100.zraw
