@@ -4,6 +4,7 @@
 ###really takes ages... 
 ###better use ITK (http://www.vtk.org/pipermail/vtkusers/2010-April/108431.html)
 ##01: modified to write TIFs
+##voxlizer does not properly report progress, i.e. a progress event for each voxelized voxel?!
 
 #Copyright 2010 by Julien Gout
 #
@@ -70,7 +71,8 @@ def print_info(level, message_str):
     if level <= verbosity: sys.stdout.write(message_str); sys.stdout.flush()
 
 def print_vtk_progress(obj, event):
-    print_info(VERB, "  %.1f%%\r"%(100.0*obj.GetProgress()))
+    #print_info(VERB, "  %.1f%%\r"%(100.0*obj.GetProgress()))
+    print_info(VERB, " %5.1f%%\b\b\b\b\b\b\b"%(100.0*obj.GetProgress()))
 
 def tic():
     global timer
@@ -132,7 +134,9 @@ def load_vtk_mesh(file_name, print_vtk_progress=None):
     """
     Load sample mesh as vtkPolyData from file with vtkXMLPolyData format.
     """
-    fileReader = vtk.vtkXMLPolyDataReader()
+    #fileReader = vtk.vtkXMLPolyDataReader()
+    #fileReader = vtk.vtkUnstructuredGridReader()
+    fileReader = vtk.vtkXMLUnstructuredGridReader()
     fileReader.SetFileName(file_name)
     if print_vtk_progress:
         fileReader.AddObserver("ProgressEvent", print_vtk_progress)
@@ -221,8 +225,8 @@ def main():
     #voxeler.SetScalarType(VTK_CHAR)
     #voxeler.SetForegroundValue(1)
     #voxeler.SetBackgroundValue(0)
-    voxeler.SetMaximumDistance(10)
-    voxeler.AddObserver("  ProgressEvent", print_vtk_progress)
+    #voxeler.SetMaximumDistance(10)
+    voxeler.AddObserver("ProgressEvent", print_vtk_progress)
     voxeler.Update()
     print_info(VERB, "  Done.     \n")
     
@@ -270,6 +274,7 @@ def main():
 #     aWriter.SetFilePattern("VoxelModellerImage%04d.png")
 #     aWriter.SetInputConnection(shiftScale.GetOutputPort())
 
+    aWriter.AddObserver("ProgressEvent", print_vtk_progress)
     aWriter.Write()
 
     print_info(VERB, "  Done.\n")
