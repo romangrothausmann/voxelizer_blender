@@ -5,6 +5,8 @@
 ###better use ITK (http://www.vtk.org/pipermail/vtkusers/2010-April/108431.html)
 ##01: modified to write TIFs
 ##voxlizer does not properly report progress, i.e. a progress event for each voxelized voxel?!
+##only voxelizes surface NOT the inside
+##03: modified to use vtkPolyDataToImageStencil and vtkImageStencil to voxelize also the inside
 
 #Copyright 2010 by Julien Gout
 #
@@ -230,6 +232,31 @@ def main():
     voxeler.Update()
     print_info(VERB, "  Done.     \n")
     
+    polyToStencilFilter = vtk.vtkPolyDataToImageStencil()
+    polyToStencilFilter.SetInput(stripper.GetOutput())
+    polyToStencilFilter.SetOutputWholeExtent(minX, maxX, minY, maxY, minZ, maxZ)
+    polyToStencilFilter.SetOutputSpacing(1.0, 1.0, 1.0)
+    polyToStencilFilter.SetOutputOrigin(0.0, 0.0, 0.0)
+#polyToStencilFilter.SetInput(appendFilter.GetOutput())
+    polyToStencilFilter.Update()
+    print "vtkImageData."
+    image = vtk.vtkImageData();
+    image.SetSpacing(1.0, 1.0, 1.0);
+    image.SetOrigin(0.0, 0.0, 0.0);
+    image.SetExtent(minX, maxX, minY, maxY, minZ, maxZ);
+#image.SetScalarTypeToUnsignedChar();
+    image.SetScalarTypeToFloat();
+    image.AllocateScalars();
+    print "vtkImageStencil."
+    stencil = vtk.vtkImageStencil()
+    stencil.SetInput(image)
+    stencil.SetStencil(polyToStencilFilter.GetOutput())
+    stencil.ReverseStencilOn()
+    stencil.SetBackgroundValue(255.0)
+    stencil.Update()
+
+
+
 
 #     imageCast = vtk.vtkImageCast()
 #     imageCast.SetOutputScalarTypeToChar()
