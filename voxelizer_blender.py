@@ -5,7 +5,7 @@ Blender: 242
 Group: 'Object'
 Tooltip: 'Voxelizes selected meshes'
 """
-__author__ = ["Roman Grothausmann and Julien Gout"]
+__author__ = ["Roman Grothausmann"]
 __version__ = "0"
 __bpydoc__ = """\
 The script voxelizes slected meshes into a voxel representation saved to a MetaFile (*.mhd). The image resolution is chosen one-to-one to blender units and is scaled by the specified factor. Even not closed meshes can be voxelized, possibly with artefacts.
@@ -19,6 +19,7 @@ The script voxelizes slected meshes into a voxel representation saved to a MetaF
 ##03: better blender GUI and surface-check
 ##04: added progress report ;-) http://www.blender.org/documentation/249PythonDoc/Window-module.html
 ###progressEvent and EndEvent grouped (wicked!!!!) to allow nice progress output on console as well ;-)))
+##05: trying to catch write error
 
 #import sys
 #import time
@@ -62,6 +63,26 @@ progress_info_str= ""
 ##### function definitions #####################################################
 
 
+class ErrorObserver: #http://www.cognitive-antics.net/mw/index.php?title=VTK/Python_ErrorObserver
+
+   def __init__(self):
+       self.__ErrorOccurred = False
+       self.__ErrorMessage = None
+       self.CallDataType = 'string0'
+
+   def __call__(self, obj, event, message):
+       self.__ErrorOccurred = True
+       self.__ErrorMessage = message
+
+   def ErrorOccurred(self):
+       occ = self.__ErrorOccurred
+       self.__ErrorOccurred = False
+       return occ
+
+   def ErrorMessage(self):
+       return self.__ErrorMessage
+
+
 def print_info(level, message_str):
     global verbosity
     if level <= verbosity: sys.stdout.write(message_str); sys.stdout.flush()
@@ -94,7 +115,7 @@ def get_num_open_edges(sampleMesh, print_vtk_progress=None):
     featureEdges.NonManifoldEdgesOn()
     featureEdges.SetInput(sampleMesh)
     if print_vtk_progress:
-        #progress_info_str= "Surface check (1 of 4)" #in loop to know the total runs
+        progress_info_str= "Surface check (1 of 4)"
         #featureEdges.AddObserver("ProgressEvent", print_vtk_progress)
         m_AddObserver(featureEdges)
     featureEdges.Update()
@@ -126,8 +147,7 @@ def voxelize(sel, scale, filename, check_surface):
     #scn= sel
     mesh_obs = [ob for ob in scn.objects.selected if ob.type == 'Mesh']
     #scn.objects.selected = [] # select none
-    num_mesh_obs= len(mesh_obs)
-    print "-> scene contains %d mesh objects."%num_mesh_obs
+    print "-> scene contains %d mesh objects."%len(mesh_obs)
     cnt = 0
     for ob in mesh_obs:
         cnt += 1
@@ -141,7 +161,6 @@ def voxelize(sel, scale, filename, check_surface):
         pd= VTKBlender.BlenderToPolyData(bmesh)
         if check_surface:
             print_info(VERB, "* Check whether sample mesh is a closed surface.\n")
-            progress_info_str= "Surface check (%d of %d)"%(cnt, num_mesh_obs)
             num_open_edges = get_num_open_edges(pd, print_vtk_progress)
             if num_open_edges:
                 print_info(VERB, "Found %d open edges. Voxelization might suffer from artefacts!\n"%num_open_edges)
@@ -155,26 +174,40 @@ def voxelize(sel, scale, filename, check_surface):
     mesh = appendFilter.GetOutput()
     print "Mesh bounds are %s"%str(mesh.GetBounds())
 
-##do we need a triangulation of Blender quads???
+    #print "create sphere."
+    #sg = vtk.vtkSphereSource()
+    #sg.SetRadius(30)
+    #sg.SetCenter(30, 30, 30)
+    #sg.SetPhiResolution(24)
+    #sg.SetThetaResolution(24)
+    #sg.Update()
+
+    #pdb.pm()
+
     #print "triangle filter."
-#     triangle = vtk.vtkTriangleFilter()
-#     triangle.SetInput(appendFilter.GetOutput())
-#     #triangle.SetInput(sg.GetOutput())
-#     triangle.Update()
+    triangle = vtk.vtkTriangleFilter()
+    triangle.SetInput(appendFilter.GetOutput())
+    #triangle.SetInput(sg.GetOutput())
+    triangle.Update()
     #print "sptripper."
     stripper = vtk.vtkStripper()
-#    stripper.SetInput(triangle.GetOutput())
-    stripper.SetInput(appendFilter.GetOutput())
+    stripper.SetInput(triangle.GetOutput())
     stripper.Update()
     #print "PolyDataToImageStencil."
 
-    (minX, maxX, minY, maxY, minZ, maxZ) = [int(x*scale) for x in mesh.GetBounds()]#convert tuple of floats to ints 
+    #scale=2.
+
+    #(minX, maxX, minY, maxY, minZ, maxZ) = map(int, mesh.GetBounds())#convert tuple of floats to ints ;-)
+    #(minX, maxX, minY, maxY, minZ, maxZ) = map(int, [x*scale for x in mesh.GetBounds()])#convert tuple of floats to ints ;-)
+    (minX, maxX, minY, maxY, minZ, maxZ) = [int(x*scale) for x in mesh.GetBounds()]#convert tuple of floats to ints ;-)
     #print (minX, maxX, minY, maxY, minZ, maxZ)
     (minX, maxX, minY, maxY, minZ, maxZ) = (minX-1, maxX+1, minY-1, maxY+1, minZ-1, maxZ+1)#pad image with 1 voxel on each side
     print (minX, maxX, minY, maxY, minZ, maxZ)
     print maxX-minX, maxY-minY, maxZ-minZ
 
-    ps1= 1./scale #pixel size, make sure it's a float division!
+    ps1= 1./scale #pixel size, make sure it's a float division!!!!
+    #ps2= 1./scale #pixel size
+    #ps1= 1 #pixel size
     ps2= 1 #pixel size
 
     polyToStencilFilter = vtk.vtkPolyDataToImageStencil()
@@ -191,7 +224,7 @@ def voxelize(sel, scale, filename, check_surface):
     polyToStencilFilter.Update()
     #print "vtkImageData."
     image = vtk.vtkImageData();
-    image.SetSpacing(ps2, ps2, ps2);
+    image.SetSpacing(ps2, ps2, ps2);#does this spacing matter???
     image.SetOrigin(0.0, 0.0, 0.0);
     image.SetExtent(minX, maxX, minY, maxY, minZ, maxZ);
     image.SetScalarTypeToUnsignedChar();
@@ -208,21 +241,50 @@ def voxelize(sel, scale, filename, check_surface):
         #stencil.AddObserver("ProgressEvent", print_vtk_progress)
         m_AddObserver(stencil)
     stencil.Update()
+    #print "vtkImageViewer."
+    #viewer = vtk.vtkImageViewer()
+    #viewer.SetInputConnection(stencil.GetOutputPort())
+    #viewer.SetZSlice(0)
+    #viewer.SetColorWindow(2000)
+    #viewer.SetColorLevel(1000)
+    #viewer.Render()
 
+    # shiftScale = vtk.vtkImageShiftScale()
+    # shiftScale.SetShift(0.0)
+    # shiftScale.SetScale(255.0)
+    # shiftScale.SetOutputScalarTypeToUnsignedChar()
+    # shiftScale.SetInputConnection(stencil.GetOutputPort())
+
+    #filename = "voxelModel.mhd"
+    #filename = "voxelModel.tif"
     #print "write voxel data to '" + filename + "'",
     aWriter = vtk.vtkMetaImageWriter()
     #aWriter = vtk.vtkTIFFWriter()
     aWriter.SetInputConnection(stencil.GetOutputPort())
+    #aWriter.SetInputConnection(shiftScale.GetOutputPort())
     aWriter.SetFileName(filename)
     aWriter.SetFileDimensionality(3)
-    aWriter.SetCompression(False)#for mhd and tif
+    aWriter.SetCompression(False)#for mhd
     #aWriter.SetCompressionToPackBits()#for tif
 
     if print_vtk_progress:
         progress_info_str= "vtkMetaImageWriter (4 of 4)"
         #stencil.AddObserver("ProgressEvent", print_vtk_progress)
         m_AddObserver(aWriter)
+
+    e = ErrorObserver()
+    aWriter.AddObserver('ErrorEvent', e)
+
     aWriter.Write()
+    if e.ErrorOccurred():
+        print e.ErrorMessage()
+    # try:
+    #     aWriter.Write()
+    # except:
+    #     print "ExceptionObject caught! "#,   error
+    #     #sys.exit(-1)
+    #     return -1;
+
     finish()
     #print " done."
 
