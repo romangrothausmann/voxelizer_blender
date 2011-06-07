@@ -17,81 +17,92 @@ The script voxelizes slected meshes into a voxel representation saved to a MetaF
 ##image resolution is chosen one-to-one to blender units
 ##01: modified to write TIFs
 ##02: added blender GUI
-
+##03: better blender GUI and surface-check
+#todo: add progress report ;-) http://www.blender.org/documentation/249PythonDoc/Window-module.html
 
 #import sys
 #import time
 
 import sys,os
-import pdb
+#import pdb
 import bpy
-import Blender
-from Blender.BGL import *
-from Blender.Draw import *
+#import Blender
+#from Blender.BGL import *
+#from Blender.Draw import *
+from Blender import Draw, Scene
 
 sys.path.append(os.path.expanduser('~')+"/localusr/lib64/") #vtk-python path
-import vtk
 
-import VTKBlender
+try:
+    import vtk
+except ImportError, error:
+    sys.stderr.write("Error: %s.\n"%error)
+    sys.stderr.write("Please check if the vtk library for Python is correctly installed.\n")
+    sys.exit(1)
 
-sys.path.append(os.path.expanduser('~')+"/localusr/lib64/")
-
-# Polygon Parameters
-T_Scale        = Create(1.0)
-
-# Events
-EVENT_NOEVENT = 1
-EVENT_DRAW    = 2
-EVENT_EXIT    = 3
-
-
-######################################################
-# Zeichnen der GUI
-######################################################
-def draw():
-    global T_Scale
-    global EVENT_NOEVENT, EVENT_DRAW, EVENT_EXIT
-
-    ########## Titel
-    glClear(GL_COLOR_BUFFER_BIT)
-    glRasterPos2d(8, 103)
-    Text('Blender VTK voxelizer')
-
-    ######### Die Parameter der GUI Buttons
-    glRasterPos2d(8, 83)
-    Text("Parameter:")
-    T_Scale = Number('Scale: ', EVENT_NOEVENT, 10, 55, 210, 18,
-                    T_Scale.val, 0.001, 1000, 'Scale value');
-
-    ######### Zeichnen- und Exitbuttons
-    Button('Voxelize',EVENT_DRAW , 10, 10, 80, 18)
-    Button('Exit',EVENT_EXIT , 140, 10, 80, 18)
-
-def event(evt, val):       
-    if (evt == QKEY and not val):
-            Exit()
-
-def bevent(evt):
-    global T_Scale
-    global EVENT_NOEVENT, EVENT_DRAW, EVENT_EXIT
-
-    ######### GUI Events behandeln
-    if (evt == EVENT_EXIT):
-            Exit()
-    elif (evt== EVENT_DRAW):
-            voxelize(T_Scale.val)
-            #Blender.Redraw()
-
-Register(draw, event, bevent)
+try:
+    import VTKBlender
+except ImportError, error:
+    sys.stderr.write("Error: %s.\n"%error)
+    sys.stderr.write("Please check if the VTKBlender library for Python is correctly installed.\n")
+    sys.exit(1)
 
 
-def voxelize(scale):
+
+##### globals and defaults #####################################################
+
+invocation_name     = os.path.basename(sys.argv[0])
+
+(QUIET, VERB)       = (0, 1)
+verbosity           = VERB
+check_surface       = True
+
+
+##### function definitions #####################################################
+
+
+def print_info(level, message_str):
+    global verbosity
+    if level <= verbosity: sys.stdout.write(message_str); sys.stdout.flush()
+
+def print_vtk_progress(obj, event):
+    print_info(VERB, " %5.1f%%\b\b\b\b\b\b\b"%(100.0*obj.GetProgress()))
+
+def get_num_open_edges(sampleMesh, print_vtk_progress=None):
+    """Check mesh surface for open edges."""
+    featureEdges = vtk.vtkFeatureEdges()
+    featureEdges.FeatureEdgesOff()
+    featureEdges.BoundaryEdgesOn()
+    featureEdges.NonManifoldEdgesOn()
+    featureEdges.SetInput(sampleMesh)
+    if print_vtk_progress:
+        featureEdges.AddObserver("ProgressEvent", print_vtk_progress)
+    featureEdges.Update()
+    num_open_edges = featureEdges.GetOutput().GetNumberOfCells()
+    return num_open_edges
+
+# def check_surface(particleMesh, sampleMesh, print_vtk_progress=None):
+#     """Check mesh surface if closed."""
+#     selectEnclosedPoints = vtk.vtkSelectEnclosedPoints()
+#     selectEnclosedPoints.SetInput(particleMesh)
+#     selectEnclosedPoints.SetSurface(sampleMesh)
+#     selectEnclosedPoints.SetTolerance(0.0)
+#     selectEnclosedPoints.CheckSurfaceOn()#needed with get_num_open_edges ??? #only checks when Update() is run???
+#     if print_vtk_progress:
+#         selectEnclosedPoints.AddObserver("ProgressEvent", print_vtk_progress)
+#     selectEnclosedPoints.Update()
+#     return selectEnclosedPoints.GetOutput()
+
+
+def voxelize(sel, scale, filename, check_surface):
 
     print "retrieve mesh data from blender."
     appendFilter = vtk.vtkAppendPolyData()
+    pd = vtk.vtkPolyData() 
 
     #selection = Blender.Object.GetSelected()
     scn = bpy.data.scenes.active
+    #scn= sel
     mesh_obs = [ob for ob in scn.objects.selected if ob.type == 'Mesh']
     #scn.objects.selected = [] # select none
     print "-> scene contains %d mesh objects."%len(mesh_obs)
@@ -105,7 +116,16 @@ def voxelize(scale):
         bmesh= o_bmesh.__copy__() #that's the one!!!
         #mesh.recalcNormals(0) #normals outwards
         bmesh.transform(ob.matrix, recalc_normals=True) # transform local coordinates to world coordinates.
-        appendFilter.AddInput(VTKBlender.BlenderToPolyData(bmesh))
+        pd= VTKBlender.BlenderToPolyData(bmesh)
+        if check_surface:
+            print_info(VERB, "* Check whether sample mesh is a closed surface.\n")
+            num_open_edges = get_num_open_edges(pd, print_vtk_progress)
+            if num_open_edges:
+                print_info(VERB, "Found %d open edges. Voxelization might suffer from artefacts!\n"%num_open_edges)
+            else:
+                print_info(VERB, "Found no open edges.\n")
+        appendFilter.AddInput(pd)
+
     print "-> retrieved %i mesh objects"%cnt
 
     appendFilter.Update()
@@ -185,7 +205,7 @@ def voxelize(scale):
     # shiftScale.SetOutputScalarTypeToUnsignedChar()
     # shiftScale.SetInputConnection(stencil.GetOutputPort())
 
-    filename = "voxelModel.mhd"
+    #filename = "voxelModel.mhd"
     #filename = "voxelModel.tif"
     print "write voxel data to '" + filename + "'",
     aWriter = vtk.vtkMetaImageWriter()
@@ -199,3 +219,32 @@ def voxelize(scale):
 
     aWriter.Write()
     print " done."
+
+
+
+def main(): #http://www.blender.org/documentation/249PythonDoc/Draw-module.html
+	scn = Scene.GetCurrent()
+	if not scn.objects.context:
+            return
+
+
+        T_FName= Draw.Create("voxelizer_out.mhd")#Create a default Button object.
+        T_Scale= Draw.Create(1.0)#Create a default Button object.
+        T_Check= Draw.Create(1)#Create a default Button object.
+	
+	pup_block = [\
+	('Name:',  T_FName, 0, 399, 'File name to save the voxel data in' ),\
+	('Scale:', T_Scale, 0.001, 1000.0, 'Scale between blender units and voxels'),\
+	'',\
+	('Check surface', T_Check, 'Check the meshes for open edges' ),\
+	]
+	
+	if not Draw.PupBlock('Blender VTK voxelizer', pup_block):
+            return
+
+	voxelize(scn.objects.context, T_Scale.val, T_FName.val, T_Check.val)
+
+	
+if __name__ == '__main__':
+	main()
+
