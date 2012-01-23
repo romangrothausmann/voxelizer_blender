@@ -196,7 +196,12 @@ def voxelize(sel, scale, filename, check_surface):
     image.SetExtent(minX, maxX, minY, maxY, minZ, maxZ);
     image.SetScalarTypeToUnsignedChar();
     #image.SetScalarTypeToFloat();
-    image.AllocateScalars();
+    #print "image.AllocateScalars();"
+    try:
+        image.AllocateScalars();
+    except ImportError, error:
+        sys.stderr.write("Error: %s.\n"%error)
+        sys.stderr.write("Not enough RAM!\n")
     #print "vtkImageStencil."
     stencil = vtk.vtkImageStencil()
     stencil.SetInput(image)
