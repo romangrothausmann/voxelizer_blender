@@ -13,6 +13,10 @@ __bpydoc__ = """\
 The script voxelizes slected meshes into a voxel representation and saves it to a MetaFile (*.mhd). The image resolution is chosen one-to-one to blender units and is scaled by the specified factor. Even none closed meshes can be voxelized, possibly with artefacts.
 """
 
+####URLs for voxelization
+####This implementaiton uses PolyDataToImageStencil (i.e. link against vtkHybrid) as: http://www.cmake.org/Wiki/VTK/Examples/PolyDataToImageData
+####David Doria: vtkVoxelizePolyData: http://www.midasjournal.org/browse/publication/713
+
 import sys,os
 import bpy
 from Blender import Draw, Scene, Window
@@ -80,24 +84,19 @@ def write_image(image, filename):
     aWriter = vtk.vtkMetaImageWriter()
     aWriter.SetInput(image)
     aWriter.SetFileName(filename)
-    aWriter.SetFileDimensionality(3) # d: info wenn mögl aus image ziehen.
+    aWriter.SetFileDimensionality(3) #blender only knows 3D
     aWriter.SetCompression(False)
     add_progress_observer(aWriter)
     aWriter.Write()
 
-
-# d: selection parameter wird noch nicht benutzt: mesh_obs müsste durch selection ersetzt werden.
-def blender2vtk(selection):
+def blender2vtk(blender_selection):
     """Convert selected blender meshes to one vtkPolydata object"""
     appendFilter = vtk.vtkAppendPolyData()
     polydata = vtk.vtkPolyData()
 
-    # d: dieser block könnte nach main().
-    scene = bpy.data.scenes.active
-    meshobject_tab = [obj for obj in scene.objects.selected if obj.type == 'Mesh']
-    print_info(VERB, "  Selection contains %d mesh object(s).\n"%len(meshobject_tab))
+    print_info(VERB, "  Selection contains %d mesh object(s).\n"%len(blender_selection))
 
-    for meshobject in meshobject_tab:
+    for meshobject in blender_selection:
         bmesh = meshobject.getData(mesh=1).__copy__()
         # transform local coordinates to world coordinates.
         bmesh.transform(meshobject.matrix, recalc_normals=True)
@@ -108,21 +107,20 @@ def blender2vtk(selection):
     return appendFilter.GetOutput()
     
 def voxelize(selection, scale):    
-    # d: in dieser zeile eine funktionsbeschreibung.
+    # voxelize all objects of the selction according to specified scaling of the blender units
     
     # Get selection boundaries.
     (minX, maxX, minY, maxY, minZ, maxZ) = [int(x*scale) for x in selection.GetBounds()] #convert tuple of floats to ints 
     (minX, maxX, minY, maxY, minZ, maxZ) = (minX-1, maxX+1, minY-1, maxY+1, minZ-1, maxZ+1)
-    print_info(VERB, "  Selection bounds are %s\n"%str((minX, maxX, minY, maxY, minZ, maxZ)) ) # d: ist dies nötig?
+    print_info(VERB, "  Selection bounds are %s\n"%str((minX, maxX, minY, maxY, minZ, maxZ)) ) #dimensions of the resulting image
 
     # d: Kommentar: Was macht vtkStripper.
     stripper = vtk.vtkStripper()
     stripper.SetInput(selection)
     stripper.Update()
 
-    # d: kommentar: wofür sind ps1, ps2 da?
-    ps1= 1.0/scale  # pixel size, make sure it's a float division!
-    ps2= 1.0        # pixel size
+    ps1= 1.0/scale  # pixel size for the stencil, make sure it's a float division!
+    ps2= 1.0        # pixel size for the image
 
     # Convert a surface mesh into an image stencil that can be used to mask an 
     # image with vtkImageStencil.
@@ -140,8 +138,8 @@ def voxelize(selection, scale):
     image.SetOrigin(0.0, 0.0, 0.0);
     image.SetExtent(minX, maxX, minY, maxY, minZ, maxZ);
     image.SetScalarTypeToUnsignedChar();
-    image.AllocateScalars();
-
+    image.AllocateScalars(); #d: this causes blender to crash if not enough space can be allocated; how can we cach this C-error in Python to keep at least blender alive?
+    ##see patch: http://vtk.1045678.n5.nabble.com/Re-patch-for-turning-almost-all-VTK-errors-into-Python-exceptions-IMPROVED-td1251918.html
     # Mask the empty image with the image stencil.
     stencil = vtk.vtkImageStencil()
     stencil.SetInput(image)
@@ -176,7 +174,12 @@ def main():
         return
 
     print_info(VERB, "* Retrieve mesh data from blender.\n")
-    selection = blender2vtk(scn.objects.context)
+
+    scene = bpy.data.scenes.active
+    blender_selection = [obj for obj in scene.objects.selected if obj.type == 'Mesh']
+
+
+    selection = blender2vtk(blender_selection)
     
     if T_Check.val:
         print_info(VERB, "* Check whether selected objects have a closed surface.\n")
@@ -184,6 +187,13 @@ def main():
         print_info(VERB, "  Found %d open edge(s).\n"%num_open_edges)
         if num_open_edges > 0:
              print_info(VERB, " -> Voxelization might suffer from artefacts!\n")
+             info_str= "Found %d open edge(s). Voxelization might suffer from artefacts!"%num_open_edges
+             info_str= info_str + "%t|Continue%x0|Stop%x1"
+             if Draw.PupMenu(info_str):
+                 print_info(VERB, " --> Voxelization aborted.\n")
+                 Draw.PupMenu("Voxelization aborted.%t")
+                 return
+             
          
     print_info(VERB, "* Voxelize selection.\n")
     image = voxelize(selection, T_Scale.val)
