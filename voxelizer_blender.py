@@ -28,6 +28,7 @@ bl_info = {
 ####URLs for voxelization
 ####This implementaiton uses PolyDataToImageStencil (i.e. link against vtkHybrid) as: http://www.cmake.org/Wiki/VTK/Examples/PolyDataToImageData
 ####David Doria: vtkVoxelizePolyData: http://www.midasjournal.org/browse/publication/713
+#####needs to be loaded as a script in blender and run!
 
 import sys,os
 import bpy
@@ -180,6 +181,8 @@ class Voxelize(bpy.types.Panel):
     bl_region_type = "WINDOW"
     bl_context = "object"
 
+
+
     def draw(self, context):
         layout = self.layout
         scn = bpy.context.scene
@@ -195,9 +198,33 @@ class Voxelize(bpy.types.Panel):
  
 
 class DrawOperator(bpy.types.Operator):
-    bl_idname = "voxelizer.draw_op"
-    bl_label = "Voxelize"
+    '''Voxelize'''
+    bl_idname = "object.voxelize"
+    bl_label = "Voxelizer"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    # bl_idname = "voxelizer.draw_op"
+    # bl_label = "Voxelize"
     
+    V_fname= bpy.props.StringProperty(
+        name="File name", 
+        description="File name to save the voxel data in", 
+        maxlen = 256, 
+        default = DEFAULT_MHD, 
+        subtype='FILE_PATH'
+        )
+    V_scale= bpy.props.FloatProperty(
+        name="scale",
+        min=0.0001,
+        max=1000,
+        default=1.0,
+        description = "Scale between blender units and voxels"
+        )
+    V_check_surf= bpy.props.BoolProperty(
+        name= "Check surface",
+        default= False,
+        description= "Check the mesh(es) for open edges"
+        )
 
     def execute(self, context):
         scn = bpy.context.scene
@@ -213,7 +240,7 @@ class DrawOperator(bpy.types.Operator):
 
         selection = blender2vtk(blender_selection)
 
-        if scn.V_check_surf:
+        if self.V_check_surf:
             print_info(VERB, "* Check whether selected objects have a closed surface.\n")
             num_open_edges = get_num_open_edges(selection)
             print_info(VERB, "  Found %d open edge(s).\n"%num_open_edges)
@@ -228,9 +255,9 @@ class DrawOperator(bpy.types.Operator):
 
 
         print_info(VERB, "* Voxelize selection.\n")
-        image = voxelize(selection, scn.V_scale)
+        image = voxelize(selection, self.V_scale)
 
-        write_image(image, scn.V_fname)
+        write_image(image, self.V_fname)
         print_info(VERB, "Image has been written to '%s'.\n"%T_FName.val)
         print_info(VERB, "All done.\n")
         #Draw.PupMenu("Finished voxelization.%t")
@@ -241,12 +268,12 @@ class DrawOperator(bpy.types.Operator):
 
 
 def register():
-    bpy.utils.register_class(Voxelize)
+#    bpy.utils.register_class(Voxelize)
     bpy.utils.register_class(DrawOperator)
 
 
 def unregister():
-    bpy.utils.unregister_class(Voxelize)
+#    bpy.utils.unregister_class(Voxelize)
     bpy.utils.unregister_class(DrawOperator)
 
 
