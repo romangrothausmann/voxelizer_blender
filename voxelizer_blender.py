@@ -13,27 +13,49 @@ __bpydoc__ = """\
 The script voxelizes slected meshes into a voxel representation and saves it to a MetaFile (*.mhd). The image resolution is chosen one-to-one to blender units and is scaled by the specified factor. Even none closed meshes can be voxelized, possibly with artefacts.
 """
 
+bl_info = {
+    "name": "Voxelizer",
+    "description": "The script voxelizes slected meshes into a voxel representation and saves it to a MetaFile (*.mhd). The image resolution is chosen one-to-one to blender units and is scaled by the specified factor. Even none closed meshes can be voxelized, possibly with artefacts.",
+    "author": "Roman Grothausmann and Julien Gout",
+    "version": (1, 1),
+    "blender": (2, 60, 0),
+    "location": "View3D > Object > Voxelize",
+    "warning": "", # used for warning icon and text in addons panel
+    #"wiki_url": "http://wiki.blender.org/index.php/Extensions:2.5/Py/",
+    #"tracker_url": "http://projects.blender.org/tracker/index.php?" "func=detail&aid=<number>",
+    "category": "Object"}
+
 ####URLs for voxelization
 ####This implementaiton uses PolyDataToImageStencil (i.e. link against vtkHybrid) as: http://www.cmake.org/Wiki/VTK/Examples/PolyDataToImageData
 ####David Doria: vtkVoxelizePolyData: http://www.midasjournal.org/browse/publication/713
 
 import sys,os
 import bpy
-from Blender import Draw, Scene, Window
+#from bpy import Draw, Scene, Window
+#from Blender import Draw, Scene, Window
 
-try:
-    import vtk
-except ImportError, error:
-    sys.stderr.write("Error: %s.\n"%error)
-    sys.stderr.write("Please check if the vtk library for Python is correctly installed.\n")
-    sys.exit(1)
 
-try:
-    import VTKBlender
-except ImportError, error:
-    sys.stderr.write("Error: %s.\n"%error)
-    sys.stderr.write("Please check if the VTKBlender library for Python is correctly installed.\n")
-    sys.exit(1)
+#sys.exit= None ##sys.exit() will quit blender immediately! see bottom of: http://www.blender.org/documentation/blender_python_api_2_61_4/info_gotcha.html
+##see also quit_blender(),
+
+# try:
+#     import vtk
+# except ImportError as error: #changed to Python 3.x syntax
+#     sys.stderr.write("Error: %s.\n"%error)
+#     sys.stderr.write("Please check if the VTK library for Python is correctly installed.\n")
+#     sys.exit("VTK library for Python not found.\n")
+#     #Draw.PupMenu("VTK library for Python not found.%t")
+#     #return
+
+# try:
+#     import VTKBlender
+# except ImportError as error:
+#     sys.stderr.write("Error: %s.\n"%error)
+#     sys.stderr.write("Please check if the VTKBlender library for Python is correctly installed.\n")
+#     sys.exit("VTKBlender library for Python not found.\n")
+#     #Draw.Exit()
+#     #Draw.PupMenu("VTKBlender library for Python not found.%t")
+#     #return
 
 
 ##### globals and defaults #####################################################
@@ -44,6 +66,7 @@ invocation_name = os.path.basename(sys.argv[0])
 verbosity = VERB
 check_surface = True
 
+DEFAULT_MHD="voxelizer_out.mhd"
 
 ##### function definitions #####################################################
 
@@ -151,59 +174,91 @@ def voxelize(selection, scale):
 
     return stencil.GetOutput()
     
+class Voxelize(bpy.types.Panel):
+    bl_label = "Voxelize"
+    bl_space_type = "PROPERTIES"
+    bl_region_type = "WINDOW"
+    bl_context = "object"
 
-def main():
-    print
-    scn = Scene.GetCurrent()
-    if not scn.objects.context:
-        return
+    def draw(self, context):
+        layout = self.layout
+        scn = bpy.context.scene
 
-    # Create default Button objects.
-    T_FName = Draw.Create("voxelizer_out.mhd")
-    T_Scale = Draw.Create(1.0)   
-    T_Check = Draw.Create(1)     
+        row = layout.row()
+        row.label(text="Voxelizer")
 
-    pup_block = [\
-    ('Name:',  T_FName, 0, 399, 'File name to save the voxel data in' ),\
-    ('Scale:', T_Scale, 0.001, 1000.0, 'Scale between blender units and voxels'),\
-    '',\
-    ('Check surface', T_Check, 'Check the meshes for open edges' ),\
-    ]
+        layout.prop(scn, "V_fname")
+        row = layout.row()
+        row.prop(scn, "V_scale")
+        row.prop(scn, "V_check_surf")
+        layout.operator( "voxelizer.draw_op" )
+ 
 
-    if not Draw.PupBlock('Blender VTK voxelizer', pup_block):
-        return
-
-    print_info(VERB, "* Retrieve mesh data from blender.\n")
-
-    scene = bpy.data.scenes.active
-    blender_selection = [obj for obj in scene.objects.selected if obj.type == 'Mesh']
-
-
-    selection = blender2vtk(blender_selection)
+class DrawOperator(bpy.types.Operator):
+    bl_idname = "voxelizer.draw_op"
+    bl_label = "Voxelize"
     
-    if T_Check.val:
-        print_info(VERB, "* Check whether selected objects have a closed surface.\n")
-        num_open_edges = get_num_open_edges(selection)
-        print_info(VERB, "  Found %d open edge(s).\n"%num_open_edges)
-        if num_open_edges > 0:
-             print_info(VERB, " -> Voxelization might suffer from artefacts!\n")
-             info_str= "Found %d open edge(s). Voxelization might suffer from artefacts!"%num_open_edges
-             info_str= info_str + "%t|Continue%x0|Stop%x1"
-             if Draw.PupMenu(info_str):
-                 print_info(VERB, " --> Voxelization aborted.\n")
-                 Draw.PupMenu("Voxelization aborted.%t")
-                 return
-             
-         
-    print_info(VERB, "* Voxelize selection.\n")
-    image = voxelize(selection, T_Scale.val)
-    
-    write_image(image, T_FName.val)
-    print_info(VERB, "Image has been written to '%s'.\n"%T_FName.val)
-    print_info(VERB, "All done.\n")
-    Draw.PupMenu("Finished voxelization.%t")
+
+    def execute(self, context):
+        scn = bpy.context.scene
+        if not scn.objects.context: #nothing there?
+            return
 
 
-if __name__ == '__main__':
-    main()
+        print_info(VERB, "* Retrieve mesh data from blender.\n")
 
+        scene = bpy.data.scenes.active
+        blender_selection = [obj for obj in scene.objects.selected if obj.type == 'Mesh']
+
+
+        selection = blender2vtk(blender_selection)
+
+        if scn.V_check_surf:
+            print_info(VERB, "* Check whether selected objects have a closed surface.\n")
+            num_open_edges = get_num_open_edges(selection)
+            print_info(VERB, "  Found %d open edge(s).\n"%num_open_edges)
+            if num_open_edges > 0:
+                 print_info(VERB, " -> Voxelization might suffer from artefacts!\n")
+                 info_str= "Found %d open edge(s). Voxelization might suffer from artefacts!"%num_open_edges
+                 info_str= info_str + "%t|Continue%x0|Stop%x1"
+                 # if Draw.PupMenu(info_str):
+                 #     print_info(VERB, " --> Voxelization aborted.\n")
+                 #     Draw.PupMenu("Voxelization aborted.%t")
+                 #     return
+
+
+        print_info(VERB, "* Voxelize selection.\n")
+        image = voxelize(selection, scn.V_scale)
+
+        write_image(image, scn.V_fname)
+        print_info(VERB, "Image has been written to '%s'.\n"%T_FName.val)
+        print_info(VERB, "All done.\n")
+        #Draw.PupMenu("Finished voxelization.%t")
+
+        return {'FINISHED'}
+
+
+
+
+def register():
+    bpy.utils.register_class(Voxelize)
+    bpy.utils.register_class(DrawOperator)
+
+
+def unregister():
+    bpy.utils.unregister_class(Voxelize)
+    bpy.utils.unregister_class(DrawOperator)
+
+
+# if __name__ == "__main__":
+#     register()
+
+
+if __name__ == "__main__":
+#    main()
+    bpy.types.Scene.V_fname = bpy.props.StringProperty(name="File name", description="File name to save the voxel data in", maxlen = 256, default = DEFAULT_MHD, subtype='FILE_PATH')
+    bpy.types.Scene.V_scale = bpy.props.FloatProperty (name="scale", default=1.0 ,description = "Scale between blender units and voxels")
+    bpy.types.Scene.V_check_surf = bpy.props.BoolProperty (name = "Check surface", default=False, description = "Check the mesh(es) for open edges")   
+    #bpy.types.Scene.resol = bpy.props.IntProperty   (name="Resolution", default=36,description = "Resolution of Grid")
+    #bpy.types.Scene.funca = bpy.props.StringProperty(name="Function R", default="r=sqrt((x-xmax/2)**2+(y-ymax/2)**2)", description = "Function A")
+    register()
