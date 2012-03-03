@@ -28,7 +28,6 @@ bl_info = {
 ####URLs for voxelization
 ####This implementaiton uses PolyDataToImageStencil (i.e. link against vtkHybrid) as: http://www.cmake.org/Wiki/VTK/Examples/PolyDataToImageData
 ####David Doria: vtkVoxelizePolyData: http://www.midasjournal.org/browse/publication/713
-#####needs to be loaded as a script in blender and run!
 
 import sys,os
 import bpy
@@ -39,24 +38,24 @@ import bpy
 #sys.exit= None ##sys.exit() will quit blender immediately! see bottom of: http://www.blender.org/documentation/blender_python_api_2_61_4/info_gotcha.html
 ##see also quit_blender(),
 
-# try:
-#     import vtk
-# except ImportError as error: #changed to Python 3.x syntax
-#     sys.stderr.write("Error: %s.\n"%error)
-#     sys.stderr.write("Please check if the VTK library for Python is correctly installed.\n")
-#     sys.exit("VTK library for Python not found.\n")
-#     #Draw.PupMenu("VTK library for Python not found.%t")
-#     #return
+try:
+    import vtk
+except ImportError as error: #changed to Python 3.x syntax
+    sys.stderr.write("Error: %s.\n"%error)
+    sys.stderr.write("Please check if the VTK library for Python is correctly installed.\n")
+    sys.exit("VTK library for Python not found.\n")
+    #Draw.PupMenu("VTK library for Python not found.%t")
+    #return
 
-# try:
-#     import VTKBlender
-# except ImportError as error:
-#     sys.stderr.write("Error: %s.\n"%error)
-#     sys.stderr.write("Please check if the VTKBlender library for Python is correctly installed.\n")
-#     sys.exit("VTKBlender library for Python not found.\n")
-#     #Draw.Exit()
-#     #Draw.PupMenu("VTKBlender library for Python not found.%t")
-#     #return
+try:
+    import VTKBlender
+except ImportError as error:
+    sys.stderr.write("Error: %s.\n"%error)
+    sys.stderr.write("Please check if the VTKBlender library for Python is correctly installed.\n")
+    sys.exit("VTKBlender library for Python not found.\n")
+    #Draw.Exit()
+    #Draw.PupMenu("VTKBlender library for Python not found.%t")
+    #return
 
 
 ##### globals and defaults #####################################################
@@ -181,6 +180,25 @@ class Voxelize(bpy.types.Panel):
     bl_region_type = "WINDOW"
     bl_context = "object"
 
+    bpy.types.Scene.V_fname= bpy.props.StringProperty(
+        name="File name", 
+        description="File name to save the voxel data in", 
+        maxlen = 256, 
+        default = DEFAULT_MHD, 
+        subtype='FILE_PATH'
+        )
+    bpy.types.Scene.V_scale= bpy.props.FloatProperty(
+        name="scale",
+        min=0.0001,
+        max=1000,
+        default=1.0,
+        description = "Scale between blender units and voxels"
+        )
+    bpy.types.Scene.V_check_surf= bpy.props.BoolProperty(
+        name= "Check surface",
+        default= False,
+        description= "Check the mesh(es) for open edges"
+        )
 
 
     def draw(self, context):
@@ -199,44 +217,23 @@ class Voxelize(bpy.types.Panel):
 
 class DrawOperator(bpy.types.Operator):
     '''Voxelize'''
-    bl_idname = "object.voxelize"
-    bl_label = "Voxelizer"
-    bl_options = {'REGISTER', 'UNDO'}
+    # bl_idname = "object.voxelize"
+    # bl_label = "Voxelizer"
+    # bl_options = {'REGISTER', 'UNDO'}
 
-    # bl_idname = "voxelizer.draw_op"
-    # bl_label = "Voxelize"
+    bl_idname = "voxelizer.draw_op"
+    bl_label = "Voxelize"
     
-    V_fname= bpy.props.StringProperty(
-        name="File name", 
-        description="File name to save the voxel data in", 
-        maxlen = 256, 
-        default = DEFAULT_MHD, 
-        subtype='FILE_PATH'
-        )
-    V_scale= bpy.props.FloatProperty(
-        name="scale",
-        min=0.0001,
-        max=1000,
-        default=1.0,
-        description = "Scale between blender units and voxels"
-        )
-    V_check_surf= bpy.props.BoolProperty(
-        name= "Check surface",
-        default= False,
-        description= "Check the mesh(es) for open edges"
-        )
-
     def execute(self, context):
         scn = bpy.context.scene
-        if not scn.objects.context: #nothing there?
-            return
+        # if not scn.objects.context: #nothing there?
+        #     return
 
 
         print_info(VERB, "* Retrieve mesh data from blender.\n")
 
-        scene = bpy.data.scenes.active
-        blender_selection = [obj for obj in scene.objects.selected if obj.type == 'Mesh']
-
+        # scene = bpy.data.scenes.active
+        blender_selection = [obj for obj in bpy.context.selected_objects if obj.type == 'Mesh']
 
         selection = blender2vtk(blender_selection)
 
@@ -268,12 +265,12 @@ class DrawOperator(bpy.types.Operator):
 
 
 def register():
-#    bpy.utils.register_class(Voxelize)
+    bpy.utils.register_class(Voxelize)
     bpy.utils.register_class(DrawOperator)
 
 
 def unregister():
-#    bpy.utils.unregister_class(Voxelize)
+    bpy.utils.unregister_class(Voxelize)
     bpy.utils.unregister_class(DrawOperator)
 
 
