@@ -35,29 +35,6 @@ import bpy
 #from Blender import Draw, Scene, Window
 
 
-#sys.exit= None ##sys.exit() will quit blender immediately! see bottom of: http://www.blender.org/documentation/blender_python_api_2_61_4/info_gotcha.html
-##see also quit_blender(),
-
-try:
-    import vtk
-except ImportError as error: #changed to Python 3.x syntax
-    sys.stderr.write("Error: %s.\n"%error)
-    sys.stderr.write("Please check if the VTK library for Python is correctly installed.\n")
-    sys.exit("VTK library for Python not found.\n")
-    #Draw.PupMenu("VTK library for Python not found.%t")
-    #return
-
-try:
-    import VTKBlender
-except ImportError as error:
-    sys.stderr.write("Error: %s.\n"%error)
-    sys.stderr.write("Please check if the VTKBlender library for Python is correctly installed.\n")
-    sys.exit("VTKBlender library for Python not found.\n")
-    #Draw.Exit()
-    #Draw.PupMenu("VTKBlender library for Python not found.%t")
-    #return
-
-
 ##### globals and defaults #####################################################
 
 invocation_name = os.path.basename(sys.argv[0])
@@ -68,111 +45,8 @@ check_surface = True
 
 DEFAULT_MHD="voxelizer_out.mhd"
 
-##### function definitions #####################################################
 
-def print_info(level, message_str):
-    global verbosity
-    if level <= verbosity: 
-        sys.stdout.write(message_str)
-        sys.stdout.flush()
 
-def print_vtk_progress(vtkObject, event):
-    name = vtkObject.GetClassName()
-    progress = vtkObject.GetProgress()
-    print_info(VERB, "\r  Progress of %s: %5.1f%%"%(name, 100.0*progress))
-    Window.DrawProgressBar(progress, name)
-
-def print_vtk_end(obj, event):
-    print_info(VERB, " done.\n")
-
-def add_progress_observer(filter):
-    filter.AddObserver("ProgressEvent", print_vtk_progress)
-    filter.AddObserver("EndEvent", print_vtk_end)
-
-def get_num_open_edges(sampleMesh):
-    """Check mesh surface for open edges."""
-    featureEdges = vtk.vtkFeatureEdges()
-    featureEdges.FeatureEdgesOff()
-    featureEdges.BoundaryEdgesOn()
-    featureEdges.NonManifoldEdgesOn()
-    featureEdges.SetInput(sampleMesh)
-    
-    add_progress_observer(featureEdges)
-    featureEdges.Update()
-    num_open_edges = featureEdges.GetOutput().GetNumberOfCells()
-    return num_open_edges
-
-def write_image(image, filename):
-    """Write vtk image data to file."""
-    aWriter = vtk.vtkMetaImageWriter()
-    aWriter.SetInput(image)
-    aWriter.SetFileName(filename)
-    aWriter.SetFileDimensionality(3) #blender only knows 3D
-    aWriter.SetCompression(False)
-    add_progress_observer(aWriter)
-    aWriter.Write()
-
-def blender2vtk(blender_selection):
-    """Convert selected blender meshes to one vtkPolydata object"""
-    appendFilter = vtk.vtkAppendPolyData()
-    polydata = vtk.vtkPolyData()
-
-    print_info(VERB, "  Selection contains %d mesh object(s).\n"%len(blender_selection))
-
-    for meshobject in blender_selection:
-        bmesh = meshobject.getData(mesh=1).__copy__()
-        # transform local coordinates to world coordinates.
-        bmesh.transform(meshobject.matrix, recalc_normals=True)
-        polydata = VTKBlender.BlenderToPolyData(bmesh)
-        appendFilter.AddInput(polydata)
-
-    appendFilter.Update()
-    return appendFilter.GetOutput()
-    
-def voxelize(selection, scale):    
-    # voxelize all objects of the selction according to specified scaling of the blender units
-    
-    # Get selection boundaries.
-    (minX, maxX, minY, maxY, minZ, maxZ) = [int(x*scale) for x in selection.GetBounds()] #convert tuple of floats to ints 
-    (minX, maxX, minY, maxY, minZ, maxZ) = (minX-1, maxX+1, minY-1, maxY+1, minZ-1, maxZ+1)
-    print_info(VERB, "  Selection bounds are %s\n"%str((minX, maxX, minY, maxY, minZ, maxZ)) ) #dimensions of the resulting image
-
-    # d: Kommentar: Was macht vtkStripper.
-    stripper = vtk.vtkStripper()
-    stripper.SetInput(selection)
-    stripper.Update()
-
-    ps1= 1.0/scale  # pixel size for the stencil, make sure it's a float division!
-    ps2= 1.0        # pixel size for the image
-
-    # Convert a surface mesh into an image stencil that can be used to mask an 
-    # image with vtkImageStencil.
-    polyToStencilFilter = vtk.vtkPolyDataToImageStencil()
-    polyToStencilFilter.SetInput(stripper.GetOutput())
-    polyToStencilFilter.SetOutputWholeExtent(minX, maxX, minY, maxY, minZ, maxZ)
-    polyToStencilFilter.SetOutputSpacing(ps1, ps1, ps1)
-    polyToStencilFilter.SetOutputOrigin(0.0, 0.0, 0.0)
-    add_progress_observer(polyToStencilFilter)
-    polyToStencilFilter.Update()
-    
-    # Create an empty (3D) image of appropriate size.
-    image = vtk.vtkImageData();
-    image.SetSpacing(ps2, ps2, ps2);
-    image.SetOrigin(0.0, 0.0, 0.0);
-    image.SetExtent(minX, maxX, minY, maxY, minZ, maxZ);
-    image.SetScalarTypeToUnsignedChar();
-    image.AllocateScalars(); #d: this causes blender to crash if not enough space can be allocated; how can we cach this C-error in Python to keep at least blender alive?
-    ##see patch: http://vtk.1045678.n5.nabble.com/Re-patch-for-turning-almost-all-VTK-errors-into-Python-exceptions-IMPROVED-td1251918.html
-    # Mask the empty image with the image stencil.
-    stencil = vtk.vtkImageStencil()
-    stencil.SetInput(image)
-    stencil.SetStencil(polyToStencilFilter.GetOutput())
-    stencil.ReverseStencilOn()
-    stencil.SetBackgroundValue(255.0)
-    add_progress_observer(stencil)
-    stencil.Update()
-
-    return stencil.GetOutput()
     
 class Voxelize(bpy.types.Panel):
     bl_label = "Voxelize"
@@ -286,3 +160,139 @@ if __name__ == "__main__":
     #bpy.types.Scene.resol = bpy.props.IntProperty   (name="Resolution", default=36,description = "Resolution of Grid")
     #bpy.types.Scene.funca = bpy.props.StringProperty(name="Function R", default="r=sqrt((x-xmax/2)**2+(y-ymax/2)**2)", description = "Function A")
     register()
+
+
+
+
+
+##### function definitions #####################################################
+
+
+#sys.exit= None ##sys.exit() will quit blender immediately! see bottom of: http://www.blender.org/documentation/blender_python_api_2_61_4/info_gotcha.html
+##see also quit_blender(),
+
+try:
+    import vtk
+except ImportError as error: #changed to Python 3.x syntax
+    sys.stderr.write("Error: %s.\n"%error)
+    sys.stderr.write("Please check if the VTK library for Python is correctly installed.\n")
+    sys.exit("VTK library for Python not found.\n")
+    #Draw.PupMenu("VTK library for Python not found.%t")
+    #return
+
+try:
+    import VTKBlender
+except ImportError as error:
+    sys.stderr.write("Error: %s.\n"%error)
+    sys.stderr.write("Please check if the VTKBlender library for Python is correctly installed.\n")
+    sys.exit("VTKBlender library for Python not found.\n")
+    #Draw.Exit()
+    #Draw.PupMenu("VTKBlender library for Python not found.%t")
+    #return
+
+
+
+
+def print_info(level, message_str):
+    global verbosity
+    if level <= verbosity: 
+        sys.stdout.write(message_str)
+        sys.stdout.flush()
+
+def print_vtk_progress(vtkObject, event):
+    name = vtkObject.GetClassName()
+    progress = vtkObject.GetProgress()
+    print_info(VERB, "\r  Progress of %s: %5.1f%%"%(name, 100.0*progress))
+    Window.DrawProgressBar(progress, name)
+
+def print_vtk_end(obj, event):
+    print_info(VERB, " done.\n")
+
+def add_progress_observer(filter):
+    filter.AddObserver("ProgressEvent", print_vtk_progress)
+    filter.AddObserver("EndEvent", print_vtk_end)
+
+def get_num_open_edges(sampleMesh):
+    """Check mesh surface for open edges."""
+    featureEdges = vtk.vtkFeatureEdges()
+    featureEdges.FeatureEdgesOff()
+    featureEdges.BoundaryEdgesOn()
+    featureEdges.NonManifoldEdgesOn()
+    featureEdges.SetInput(sampleMesh)
+    
+    add_progress_observer(featureEdges)
+    featureEdges.Update()
+    num_open_edges = featureEdges.GetOutput().GetNumberOfCells()
+    return num_open_edges
+
+def write_image(image, filename):
+    """Write vtk image data to file."""
+    aWriter = vtk.vtkMetaImageWriter()
+    aWriter.SetInput(image)
+    aWriter.SetFileName(filename)
+    aWriter.SetFileDimensionality(3) #blender only knows 3D
+    aWriter.SetCompression(False)
+    add_progress_observer(aWriter)
+    aWriter.Write()
+
+def blender2vtk(blender_selection):
+    """Convert selected blender meshes to one vtkPolydata object"""
+    appendFilter = vtk.vtkAppendPolyData()
+    polydata = vtk.vtkPolyData()
+
+    print_info(VERB, "  Selection contains %d mesh object(s).\n"%len(blender_selection))
+
+    for meshobject in blender_selection:
+        bmesh = meshobject.getData(mesh=1).__copy__()
+        # transform local coordinates to world coordinates.
+        bmesh.transform(meshobject.matrix, recalc_normals=True)
+        polydata = VTKBlender.BlenderToPolyData(bmesh)
+        appendFilter.AddInput(polydata)
+
+    appendFilter.Update()
+    return appendFilter.GetOutput()
+    
+def voxelize(selection, scale):    
+    # voxelize all objects of the selction according to specified scaling of the blender units
+    
+    # Get selection boundaries.
+    (minX, maxX, minY, maxY, minZ, maxZ) = [int(x*scale) for x in selection.GetBounds()] #convert tuple of floats to ints 
+    (minX, maxX, minY, maxY, minZ, maxZ) = (minX-1, maxX+1, minY-1, maxY+1, minZ-1, maxZ+1)
+    print_info(VERB, "  Selection bounds are %s\n"%str((minX, maxX, minY, maxY, minZ, maxZ)) ) #dimensions of the resulting image
+
+    # d: Kommentar: Was macht vtkStripper.
+    stripper = vtk.vtkStripper()
+    stripper.SetInput(selection)
+    stripper.Update()
+
+    ps1= 1.0/scale  # pixel size for the stencil, make sure it's a float division!
+    ps2= 1.0        # pixel size for the image
+
+    # Convert a surface mesh into an image stencil that can be used to mask an 
+    # image with vtkImageStencil.
+    polyToStencilFilter = vtk.vtkPolyDataToImageStencil()
+    polyToStencilFilter.SetInput(stripper.GetOutput())
+    polyToStencilFilter.SetOutputWholeExtent(minX, maxX, minY, maxY, minZ, maxZ)
+    polyToStencilFilter.SetOutputSpacing(ps1, ps1, ps1)
+    polyToStencilFilter.SetOutputOrigin(0.0, 0.0, 0.0)
+    add_progress_observer(polyToStencilFilter)
+    polyToStencilFilter.Update()
+    
+    # Create an empty (3D) image of appropriate size.
+    image = vtk.vtkImageData();
+    image.SetSpacing(ps2, ps2, ps2);
+    image.SetOrigin(0.0, 0.0, 0.0);
+    image.SetExtent(minX, maxX, minY, maxY, minZ, maxZ);
+    image.SetScalarTypeToUnsignedChar();
+    image.AllocateScalars(); #d: this causes blender to crash if not enough space can be allocated; how can we catch this C-error in Python to keep at least blender alive?
+    ##see patch: http://vtk.1045678.n5.nabble.com/Re-patch-for-turning-almost-all-VTK-errors-into-Python-exceptions-IMPROVED-td1251918.html
+    # Mask the empty image with the image stencil.
+    stencil = vtk.vtkImageStencil()
+    stencil.SetInput(image)
+    stencil.SetStencil(polyToStencilFilter.GetOutput())
+    stencil.ReverseStencilOn()
+    stencil.SetBackgroundValue(255.0)
+    add_progress_observer(stencil)
+    stencil.Update()
+
+    return stencil.GetOutput()
