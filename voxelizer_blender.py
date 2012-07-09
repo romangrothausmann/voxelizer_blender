@@ -15,6 +15,7 @@ The script voxelizes slected meshe surfacess into a voxel representation and sav
 
 ########builds on voxelizer_blender_surf_aa_01.py
 ########uses vtkVoxelModeller which shows no artefacts in output but is much slower than vtkImplicitModeller
+########changed to vtkImplicitModeller thresholded at 0.5 which should correspond to the output of vtkVoxelModeller but might suffer from artefacts
 ######builds on voxelizer_blender_04_r4.py and voxelizer_surf_aa_02.cxx
 ####URLs for voxelization
 ####This implementaiton uses PolyDataToImageStencil (i.e. link against vtkHybrid) as: http://www.cmake.org/Wiki/VTK/Examples/PolyDataToImageData
@@ -89,7 +90,7 @@ def write_image(image, filename):
     aWriter.SetFileName(filename)
     aWriter.SetFileDimensionality(3) #blender only knows 3D
     aWriter.SetCompression(False)
-    #aWriter.SetCompression(True)
+    #aWriter.SetCompression(True)#compressed files cannot be opend by imagej importer
     add_progress_observer(aWriter)
     aWriter.Write()
 
@@ -155,26 +156,55 @@ def voxelize(selection, scale):
     # stencil.Update()
 
 
-    voxelizer = vtk.vtkVoxelModeller()
+    # voxelizer = vtk.vtkVoxelModeller()
+
+    # #voxelizer.SetInputConnection(stripper.GetOutput())
+    # #voxelizer.SetInput(stripper.GetOutput())
+    # voxelizer.SetInput(selection)
+    # voxelizer.SetModelBounds(OminX, OmaxX, OminY, OmaxY, OminZ, OmaxZ)#(minX, maxX, minY, maxY, minZ, maxZ)
+    # voxelizer.SetSampleDimensions((-minX+maxX),(-minY+maxY),(-minZ+maxZ))
+    # print_info(VERB, "  SampleDimensions are %s\n"%str(((-minX+maxX),(-minY+maxY),(-minZ+maxZ)))) #dimensions of the resulting image
+    # #voxelizer.SetMaximumDistance(10.0)	#seems to have no effect!
+    # voxelizer.SetForegroundValue(255)
+    # voxelizer.SetScalarTypeToUnsignedChar() #needs version of VTK > 5.4
+    # #voxelizer.CappingOn() #The outer boundary of the structured point set can be assigned a particular value. outer boundary == convex hull ???
+    # #voxelizer.SetCapValue() #The CapValue is also used as an initial distance value at each point in the dataset.
+
+    maxDistance= 0.5/scale #SetMaximumDistance expects distance in mesh units, not output voxel size
+
+    voxelizer = vtk.vtkImplicitModeller()
 
     #voxelizer.SetInputConnection(stripper.GetOutput())
     #voxelizer.SetInput(stripper.GetOutput())
     voxelizer.SetInput(selection)
-    voxelizer.SetModelBounds(OminX, OmaxX, OminY, OmaxY, OminZ, OmaxZ)#(minX, maxX, minY, maxY, minZ, maxZ)
+    #voxelizer.SetSampleDimensions(100,100,100)
     voxelizer.SetSampleDimensions((-minX+maxX),(-minY+maxY),(-minZ+maxZ))
     print_info(VERB, "  SampleDimensions are %s\n"%str(((-minX+maxX),(-minY+maxY),(-minZ+maxZ)))) #dimensions of the resulting image
-    #voxelizer.SetMaximumDistance(10.0)	#seems to have no effect!
-    voxelizer.SetForegroundValue(255)
-    voxelizer.SetScalarTypeToUnsignedChar() #needs version of VTK > 5.4
+    #voxelizer.SetModelBounds(minX, maxX, minY, maxY, minZ, maxZ)
+    #voxelizer.SetMaximumDistance(maxDistance) 
+    #voxelizer.SetMaximumDistance(maxDistance*maxDistance) #for some reason vtkImplicitModeller voxels up to around maxDistance*10. Why?
+    voxelizer.SetMaximumDistance(maxDistance/1.4142135/10) #for some reason vtkImplicitModeller voxels up to around maxDistance*10. Why?
+    #voxelizer.ScaleToMaximumDistanceOn()
+    #voxelizer.SetOutputScalarTypeToUnsignedChar()
     #voxelizer.CappingOn() #The outer boundary of the structured point set can be assigned a particular value. outer boundary == convex hull ???
     #voxelizer.SetCapValue() #The CapValue is also used as an initial distance value at each point in the dataset.
-
+    #voxelizer.SetAdjustDistance #useful to avoid +/-1 of bonds as done above?
+    #voxelizer.SetProcessModeToPerCell()
+    voxelizer.SetProcessModeToPerVoxel() #only PerVoxel is multithreaded
+    #voxelizer.SetNumberOfThreads(4) #not needed
 
     add_progress_observer(voxelizer)
     voxelizer.Update()
 
+    thresholder = vtk.vtkImageThreshold()
+    thresholder.SetInputConnection(voxelizer.GetOutputPort())
+    thresholder.ThresholdByLower(maxDistance)
+    thresholder.SetOutputScalarTypeToUnsignedChar()
+    thresholder.SetOutValue(255)
+    thresholder.SetInValue(0)
+    thresholder.Update()
 
-    return voxelizer.GetOutput()
+    return thresholder.GetOutput()
     
 
 def main():
