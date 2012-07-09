@@ -2,17 +2,18 @@
 # -*- coding: iso-8859-15 -*-
 
 """
-Name: 'Voxelizer'
-Blender: 242
+Name: 'Voxelizer_surf'
+Blender: 249b
 Group: 'Object'
-Tooltip: 'Voxelizes selected meshes'
+Tooltip: 'Voxelizes selected meshe surfaces'
 """
 __author__ = ["Roman Grothausmann and Julien Gout"]
 __version__ = "0"
 __bpydoc__ = """\
-The script voxelizes slected meshes into a voxel representation and saves it to a MetaFile (*.mhd). The image resolution is chosen one-to-one to blender units and is scaled by the specified factor. Even none closed meshes can be voxelized, possibly with artefacts.
+The script voxelizes slected meshe surfacess into a voxel representation and saves it to a MetaFile (*.mhd). The image resolution is chosen one-to-one to blender units and is scaled by the specified factor. Even none closed meshes can be voxelized, possibly with artefacts.
 """
 
+######builds on voxelizer_blender_04_r4.py and voxelizer_surf_aa_02.cxx
 ####URLs for voxelization
 ####This implementaiton uses PolyDataToImageStencil (i.e. link against vtkHybrid) as: http://www.cmake.org/Wiki/VTK/Examples/PolyDataToImageData
 ####David Doria: vtkVoxelizePolyData: http://www.midasjournal.org/browse/publication/713
@@ -112,6 +113,7 @@ def voxelize(selection, scale):
     # Get selection boundaries.
     (minX, maxX, minY, maxY, minZ, maxZ) = [int(x*scale) for x in selection.GetBounds()] #convert tuple of floats to ints 
     (minX, maxX, minY, maxY, minZ, maxZ) = (minX-1, maxX+1, minY-1, maxY+1, minZ-1, maxZ+1)
+    #(minX_1, maxX_1, minY_1, maxY_1, minZ_1, maxZ_1) = (minX-1, maxX+1, minY-1, maxY+1, minZ-1, maxZ+1)
     print_info(VERB, "  Selection bounds are %s\n"%str((minX, maxX, minY, maxY, minZ, maxZ)) ) #dimensions of the resulting image
 
     # d: Kommentar: Was macht vtkStripper.
@@ -122,34 +124,63 @@ def voxelize(selection, scale):
     ps1= 1.0/scale  # pixel size for the stencil, make sure it's a float division!
     ps2= 1.0        # pixel size for the image
 
-    # Convert a surface mesh into an image stencil that can be used to mask an 
-    # image with vtkImageStencil.
-    polyToStencilFilter = vtk.vtkPolyDataToImageStencil()
-    polyToStencilFilter.SetInput(stripper.GetOutput())
-    polyToStencilFilter.SetOutputWholeExtent(minX, maxX, minY, maxY, minZ, maxZ)
-    polyToStencilFilter.SetOutputSpacing(ps1, ps1, ps1)
-    polyToStencilFilter.SetOutputOrigin(0.0, 0.0, 0.0)
-    add_progress_observer(polyToStencilFilter)
-    polyToStencilFilter.Update()
+    # # Convert a surface mesh into an image stencil that can be used to mask an 
+    # # image with vtkImageStencil.
+    # polyToStencilFilter = vtk.vtkPolyDataToImageStencil()
+    # polyToStencilFilter.SetInput(stripper.GetOutput())
+    # polyToStencilFilter.SetOutputWholeExtent(minX, maxX, minY, maxY, minZ, maxZ)
+    # polyToStencilFilter.SetOutputSpacing(ps1, ps1, ps1)
+    # polyToStencilFilter.SetOutputOrigin(0.0, 0.0, 0.0)
+    # add_progress_observer(polyToStencilFilter)
+    # polyToStencilFilter.Update()
     
-    # Create an empty (3D) image of appropriate size.
-    image = vtk.vtkImageData();
-    image.SetSpacing(ps2, ps2, ps2);
-    image.SetOrigin(0.0, 0.0, 0.0);
-    image.SetExtent(minX, maxX, minY, maxY, minZ, maxZ);
-    image.SetScalarTypeToUnsignedChar();
-    image.AllocateScalars(); #d: this causes blender to crash if not enough space can be allocated; how can we cach this C-error in Python to keep at least blender alive?
-    ##see patch: http://vtk.1045678.n5.nabble.com/Re-patch-for-turning-almost-all-VTK-errors-into-Python-exceptions-IMPROVED-td1251918.html
-    # Mask the empty image with the image stencil.
-    stencil = vtk.vtkImageStencil()
-    stencil.SetInput(image)
-    stencil.SetStencil(polyToStencilFilter.GetOutput())
-    stencil.ReverseStencilOn()
-    stencil.SetBackgroundValue(255.0)
-    add_progress_observer(stencil)
-    stencil.Update()
+    # # Create an empty (3D) image of appropriate size.
+    # image = vtk.vtkImageData();
+    # image.SetSpacing(ps2, ps2, ps2);
+    # image.SetOrigin(0.0, 0.0, 0.0);
+    # image.SetExtent(minX, maxX, minY, maxY, minZ, maxZ);
+    # image.SetScalarTypeToUnsignedChar();
+    # image.AllocateScalars(); #d: this causes blender to crash if not enough space can be allocated; how can we cach this C-error in Python to keep at least blender alive?
+    # ##see patch: http://vtk.1045678.n5.nabble.com/Re-patch-for-turning-almost-all-VTK-errors-into-Python-exceptions-IMPROVED-td1251918.html
+    # # Mask the empty image with the image stencil.
+    # stencil = vtk.vtkImageStencil()
+    # stencil.SetInput(image)
+    # stencil.SetStencil(polyToStencilFilter.GetOutput())
+    # stencil.ReverseStencilOn()
+    # stencil.SetBackgroundValue(255.0)
+    # add_progress_observer(stencil)
+    # stencil.Update()
 
-    return stencil.GetOutput()
+    maxDistance= 0.5/scale #SetMaximumDistance expects distance in mesh units, not output voxel size
+   
+    voxelizer = vtk.vtkImplicitModeller()
+
+    #voxelizer.SetInputConnection(stripper.GetOutput())
+    #voxelizer.SetInput(stripper.GetOutput())
+    voxelizer.SetInput(selection)
+    #voxelizer.SetSampleDimensions(100,100,100)
+    voxelizer.SetSampleDimensions((-minX+maxX),(-minY+maxY),(-minZ+maxZ))
+    print_info(VERB, "  SampleDimensions are %s\n"%str(((-minX+maxX),(-minY+maxY),(-minZ+maxZ)))) #dimensions of the resulting image
+    #voxelizer.SetModelBounds(minX, maxX, minY, maxY, minZ, maxZ)
+    #voxelizer.SetMaximumDistance(maxDistance) 
+    #voxelizer.SetMaximumDistance(maxDistance*maxDistance) #for some reason vtkImplicitModeller voxels up to around maxDistance*10. Why?
+    voxelizer.SetMaximumDistance(maxDistance/1.4142135/1) #for some reason vtkImplicitModeller voxels up to around maxDistance*10. Why?
+    print_info(VERB, " maxDistance is %f\n"%(voxelizer.GetMaximumDistance())) #"thickness" of walls in output
+    #voxelizer.ScaleToMaximumDistanceOn()
+    voxelizer.ScaleToMaximumDistanceOff()
+    #voxelizer.SetOutputScalarTypeToUnsignedChar()
+    voxelizer.CappingOff() #The outer boundary of the structured point set can be assigned a particular value. outer boundary == convex hull ???
+    #voxelizer.SetCapValue() #The CapValue is also used as an initial distance value at each point in the dataset.
+    #voxelizer.SetAdjustDistance #useful to avoid +/-1 of bonds as done above?
+    #voxelizer.SetProcessModeToPerCell()
+    voxelizer.SetProcessModeToPerVoxel() #only PerVoxel is multithreaded
+    #voxelizer.SetNumberOfThreads(4) #not needed
+
+    add_progress_observer(voxelizer)
+    voxelizer.Update()
+
+
+    return voxelizer.GetOutput()
     
 
 def main():
@@ -159,7 +190,7 @@ def main():
         return
 
     # Create default Button objects.
-    T_FName = Draw.Create("voxelizer_out.mhd")
+    T_FName = Draw.Create("voxelizer_surf_aa_out.mhd")
     T_Scale = Draw.Create(1.0)   
     T_Check = Draw.Create(1)     
 
