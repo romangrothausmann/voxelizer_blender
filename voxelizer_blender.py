@@ -2,15 +2,15 @@
 # -*- coding: iso-8859-15 -*-
 
 """
-Name: 'Voxelizer_surf'
+Name: 'Voxelizer_comb'
 Blender: 249b
 Group: 'Object'
-Tooltip: 'Voxelizes selected meshe surfaces'
+Tooltip: 'Voxelizes selected meshes'
 """
 __author__ = ["Roman Grothausmann and Julien Gout"]
-__version__ = "0"
+__version__ = "1.0"
 __bpydoc__ = """\
-The script voxelizes slected meshe surfacess into a voxel representation and saves it to a MetaFile (*.mhd). The image resolution is chosen one-to-one to blender units and is scaled by the specified factor. Even none closed meshes can be voxelized, possibly with artefacts.
+The script voxelizes slected meshes into a voxel representation and saves it to a MetaFile (*.mhd). The image resolution is chosen one-to-one to blender units and is scaled by the specified factor. Even open meshes can be voxelized, but can result in artefacts.
 """
 
 ######builds on voxelizer_blender_04_r4.py and voxelizer_surf_aa_02.cxx
@@ -20,6 +20,7 @@ The script voxelizes slected meshe surfacess into a voxel representation and sav
 
 import sys,os
 import math
+import time
 import bpy
 from Blender import Draw, Scene, Window
 
@@ -108,7 +109,7 @@ def blender2vtk(blender_selection):
     appendFilter.Update()
     return appendFilter.GetOutput()
     
-def voxelize(selection, scale):    
+def voxelizer_vol_naa(selection, scale):
     # voxelize all objects of the selction according to specified scaling of the blender units
     
     # Get selection boundaries.
@@ -125,53 +126,152 @@ def voxelize(selection, scale):
     ps1= 1.0/scale  # pixel size for the stencil, make sure it's a float division!
     ps2= 1.0        # pixel size for the image
 
+    # Convert a surface mesh into an image stencil that can be used to mask an 
+    # image with vtkImageStencil.
+    polyToStencilFilter = vtk.vtkPolyDataToImageStencil()
+    polyToStencilFilter.SetInput(stripper.GetOutput())
+    polyToStencilFilter.SetOutputWholeExtent(minX, maxX, minY, maxY, minZ, maxZ)
+    polyToStencilFilter.SetOutputSpacing(ps1, ps1, ps1)
+    polyToStencilFilter.SetOutputOrigin(0.0, 0.0, 0.0)
+    add_progress_observer(polyToStencilFilter)
+    polyToStencilFilter.Update()
+    
+    # Create an empty (3D) image of appropriate size.
+    image = vtk.vtkImageData();
+    image.SetSpacing(ps2, ps2, ps2);
+    image.SetOrigin(0.0, 0.0, 0.0);
+    image.SetExtent(minX, maxX, minY, maxY, minZ, maxZ);
+    image.SetScalarTypeToUnsignedChar();
+    image.AllocateScalars(); #d: this causes blender to crash if not enough space can be allocated; how can we cach this C-error in Python to keep at least blender alive?
+    ##see patch: http://vtk.1045678.n5.nabble.com/Re-patch-for-turning-almost-all-VTK-errors-into-Python-exceptions-IMPROVED-td1251918.html
+    # Mask the empty image with the image stencil.
+    stencil = vtk.vtkImageStencil()
+    stencil.SetInput(image)
+    stencil.SetStencil(polyToStencilFilter.GetOutput())
+    stencil.ReverseStencilOn()
+    stencil.SetBackgroundValue(255)
 
-    maxDistance= .7/scale #SetMaximumDistance expects distance in mesh units, not output voxel size
-    print_info(VERB, " maxDistance is %f\n"%(maxDistance)) #"thickness" of walls in output
+    add_progress_observer(stencil)
+    stencil.Update()
+
+    return stencil.GetOutput()
+
+
+def voxelizer_surf_naa_vtkImplicitModeller(selection, scale, dist):
+    # voxelize all objects of the selction according to specified scaling of the blender units
+    
+    # Get selection boundaries.
+    (minX, maxX, minY, maxY, minZ, maxZ) = [int(x*scale) for x in selection.GetBounds()] #convert tuple of floats to ints 
+    (minX, maxX, minY, maxY, minZ, maxZ) = (minX-1, maxX+1, minY-1, maxY+1, minZ-1, maxZ+1)
+    #(minX_1, maxX_1, minY_1, maxY_1, minZ_1, maxZ_1) = (minX-1, maxX+1, minY-1, maxY+1, minZ-1, maxZ+1)
+    print_info(VERB, "  Selection bounds are %s\n"%str((minX, maxX, minY, maxY, minZ, maxZ)) ) #dimensions of the resulting image
+
+    if (dist < 0):
+        maxDistance= -dist/scale #SetMaximumDistance expects distance in mesh units, not output voxel size
+    else:
+        maxDistance= dist
+    #print_info(VERB, " maxDistance is %f\n"%(maxDistance)) #"thickness" of walls in output
    
     voxelizer = vtk.vtkImplicitModeller()
 
-    #voxelizer.SetInputConnection(stripper.GetOutput())
-    #voxelizer.SetInput(stripper.GetOutput())
     voxelizer.SetInput(selection)
-    #voxelizer.SetSampleDimensions(100,100,100)
     voxelizer.SetSampleDimensions((-minX+maxX),(-minY+maxY),(-minZ+maxZ))
     print_info(VERB, "  SampleDimensions are %s\n"%str(((-minX+maxX),(-minY+maxY),(-minZ+maxZ)))) #dimensions of the resulting image
     #voxelizer.SetModelBounds(minX, maxX, minY, maxY, minZ, maxZ)
     voxelizer.SetMaximumDistance(maxDistance) 
-    #voxelizer.SetMaximumDistance(maxDistance/scale) 
-    #voxelizer.SetMaximumDistance(maxDistance*2/10) 
-    #voxelizer.SetMaximumDistance(math.sqrt(maxDistance)*scale) 
-    #voxelizer.SetMaximumDistance(maxDistance*maxDistance) 
-    #voxelizer.SetMaximumDistance(math.sqrt(maxDistance)) 
-    #voxelizer.SetMaximumDistance(maxDistance/1.4142135/10) #for some reason vtkImplicitModeller voxels up to around maxDistance*10. Why?
-    print_info(VERB, " voxelizer.GetMaximumDistance is %f\n"%(voxelizer.GetMaximumDistance())) #"thickness" of walls in output
+    #print_info(VERB, " voxelizer.GetMaximumDistance is %f\n"%(voxelizer.GetMaximumDistance())) #"thickness" of walls in output
+    #voxelizer.ScaleToMaximumDistanceOn()
+    #voxelizer.ScaleToMaximumDistanceOff()
+    #voxelizer.SetOutputScalarTypeToUnsignedChar()
+    voxelizer.CappingOff() 
+    #voxelizer.SetCapValue() #The CapValue is also used as an initial distance value at each point in the dataset.
+    voxelizer.SetAdjustDistance(0)
+    #voxelizer.SetProcessModeToPerCell()
+    voxelizer.SetProcessModeToPerVoxel() #only PerVoxel is multithreaded
+    #print voxelizer
+
+    add_progress_observer(voxelizer)
+    voxelizer.Update()
+
+    thresholder = vtk.vtkImageThreshold()
+    thresholder.SetInputConnection(voxelizer.GetOutputPort())
+    thresholder.ThresholdByLower(maxDistance)
+    thresholder.SetOutputScalarTypeToUnsignedChar()
+    thresholder.SetOutValue(255)
+    thresholder.SetInValue(0)
+    thresholder.Update()
+
+    return thresholder.GetOutput()
+
+
+def voxelizer_surf_naa_vtkVoxelModeller(selection, scale):
+    # voxelize all objects of the selction according to specified scaling of the blender units
+    
+    # Get selection boundaries.
+    (OminX, OmaxX, OminY, OmaxY, OminZ, OmaxZ) = [x for x in selection.GetBounds()] #convert tuple of floats to ints 
+    (minX, maxX, minY, maxY, minZ, maxZ) = [int(x*scale) for x in selection.GetBounds()] #scale and convert tuple of floats to ints 
+    (minX, maxX, minY, maxY, minZ, maxZ) = (minX-1, maxX+1, minY-1, maxY+1, minZ-1, maxZ+1)
+    print_info(VERB, "  Selection bounds are %s\n"%str((minX, maxX, minY, maxY, minZ, maxZ)) ) #dimensions of the resulting image
+
+    voxelizer = vtk.vtkVoxelModeller()
+
+    voxelizer.SetInput(selection)
+    voxelizer.SetModelBounds(OminX, OmaxX, OminY, OmaxY, OminZ, OmaxZ)#(minX, maxX, minY, maxY, minZ, maxZ)
+    voxelizer.SetSampleDimensions((-minX+maxX),(-minY+maxY),(-minZ+maxZ))
+    print_info(VERB, "  SampleDimensions are %s\n"%str(((-minX+maxX),(-minY+maxY),(-minZ+maxZ)))) #dimensions of the resulting image
+    #voxelizer.SetMaximumDistance(10.0)	#seems to have no effect!
+    voxelizer.SetForegroundValue(255)
+    voxelizer.SetScalarTypeToUnsignedChar() #needs version of VTK > 5.4
+    #voxelizer.CappingOn() #The outer boundary of the structured point set can be assigned a particular value. outer boundary == convex hull ???
+    #voxelizer.SetCapValue() #The CapValue is also used as an initial distance value at each point in the dataset.
+
+    add_progress_observer(voxelizer)
+    voxelizer.Update()
+
+    return voxelizer.GetOutput()
+ 
+
+def voxelizer_surf_aa(selection, scale, dist):
+    # voxelize all objects of the selction according to specified scaling of the blender units
+    
+    # Get selection boundaries.
+    (minX, maxX, minY, maxY, minZ, maxZ) = [int(x*scale) for x in selection.GetBounds()] #convert tuple of floats to ints 
+    (minX, maxX, minY, maxY, minZ, maxZ) = (minX-1, maxX+1, minY-1, maxY+1, minZ-1, maxZ+1)
+    #(minX_1, maxX_1, minY_1, maxY_1, minZ_1, maxZ_1) = (minX-1, maxX+1, minY-1, maxY+1, minZ-1, maxZ+1)
+    print_info(VERB, "  Selection bounds are %s\n"%str((minX, maxX, minY, maxY, minZ, maxZ)) ) #dimensions of the resulting image
+
+    if (dist < 0):
+        maxDistance= -dist/scale #SetMaximumDistance expects distance in mesh units, not output voxel size
+    else:
+        maxDistance= dist
+    #print_info(VERB, " maxDistance is %f\n"%(maxDistance)) #"thickness" of walls in output
+   
+    voxelizer = vtk.vtkImplicitModeller()
+
+    voxelizer.SetInput(selection)
+    voxelizer.SetSampleDimensions((-minX+maxX),(-minY+maxY),(-minZ+maxZ))
+    print_info(VERB, "  SampleDimensions are %s\n"%str(((-minX+maxX),(-minY+maxY),(-minZ+maxZ)))) #dimensions of the resulting image
+    #voxelizer.SetModelBounds(minX, maxX, minY, maxY, minZ, maxZ)
+    voxelizer.SetMaximumDistance(maxDistance) 
+    #print_info(VERB, " voxelizer.GetMaximumDistance is %f\n"%(voxelizer.GetMaximumDistance())) #"thickness" of walls in output
     voxelizer.ScaleToMaximumDistanceOn()
     #voxelizer.ScaleToMaximumDistanceOff()
     voxelizer.SetOutputScalarTypeToUnsignedChar()
-    voxelizer.CappingOff() #The outer boundary of the structured point set can be assigned a particular value. outer boundary == convex hull ???
+    voxelizer.CappingOff() 
     #voxelizer.SetCapValue() #The CapValue is also used as an initial distance value at each point in the dataset.
-    voxelizer.SetAdjustDistance(0) #useful to avoid +/-1 of bonds as done above?
+    voxelizer.SetAdjustDistance(0)
     #voxelizer.SetProcessModeToPerCell()
     voxelizer.SetProcessModeToPerVoxel() #only PerVoxel is multithreaded
-    #voxelizer.SetNumberOfThreads(4) #not needed
-    print voxelizer
+    #print voxelizer
 
     add_progress_observer(voxelizer)
     voxelizer.Update()
 
     return voxelizer.GetOutput()
 
-    # thresholder = vtk.vtkImageThreshold()
-    # thresholder.SetInputConnection(voxelizer.GetOutputPort())
-    # thresholder.ThresholdByLower(maxDistance)
-    # #thresholder.SetOutputScalarTypeToUnsignedChar()
-    # thresholder.SetOutValue(maxDistance)
-    # #thresholder.SetInValue(0)
-    # thresholder.Update()
 
-    # return thresholder.GetOutput()
-    
+#def voxelizer_vol_aa(selection, scale): #vtkPartialVolumeModeller not yet wrapped for python
+
 
 def main():
     print
@@ -179,17 +279,54 @@ def main():
     if not scn.objects.context:
         return
 
-    # Create default Button objects.
-    T_FName = Draw.Create("voxelizer_surf_aa_out.mhd")
-    T_Scale = Draw.Create(1.0)   
-    T_Check = Draw.Create(1)     
+    x=Draw.PupMenu('Blender VTK voxelizer%t|1: filled|2: surface only (quick)|3: surface only (artefact-free)|4: surface only ("anti-aliased")')
+    #x=Draw.PupMenu('Blender VTK voxelizer%t|1: filled|2: surface only (quick)|3: surface only (artefact-free)|4: surface only ("anti-aliased")|5: filled ("anti-aliased")') #filled ("anti-aliased") not yet wrapped for python
+	#print x
+    ts=time.time()
 
-    pup_block = [\
-    ('Name:',  T_FName, 0, 399, 'File name to save the voxel data in' ),\
-    ('Scale:', T_Scale, 0.001, 1000.0, 'Scale between blender units and voxels'),\
-    '',\
-    ('Check surface', T_Check, 'Check the meshes for open edges' ),\
-    ]
+    # Create default Button objects.
+    T_FName = Draw.Create("voxelizer_out.mhd")
+    T_Scale = Draw.Create(1.0)   
+    T_Check = Draw.Create(0)     
+    T_Dist  = Draw.Create(-0.7)
+
+
+    if   x==1:
+        T_Check.val= 1
+        pup_block = [\
+        ('Name:',  T_FName, 0, 399, 'File name to save the voxel data in' ),\
+        ('Scale:', T_Scale, 0.001, 1000.0, 'Scale between blender units and voxels'),\
+        '',\
+        ('Check surface', T_Check, 'Check the meshes for open edges' ),\
+        ]
+         
+    elif x==3:
+        T_Check.val= 0
+        pup_block = [\
+        ('Name:',  T_FName, 0, 399, 'File name to save the voxel data in' ),\
+        ('Scale:', T_Scale, 0.001, 1000.0, 'Scale between blender units and voxels'),\
+        '',\
+        ('Check surface', T_Check, 'Check the meshes for open edges' ),\
+        ]
+
+    elif x==2 or x==4:
+        T_Check.val= 0
+        pup_block = [\
+        ('Name:',  T_FName, 0, 399, 'File name to save the voxel data in' ),\
+        ('Scale:', T_Scale, 0.001, 1000.0, 'Scale between blender units and voxels'),\
+        ('Thickness:', T_Dist, -1000.0, 1000.0, 'Voxlize up to this thickness (> 0: mesh units, < 0: voxel units; only used for choice 2 or 4)'),\
+        '',\
+        ('Check surface', T_Check, 'Check the meshes for open edges' ),\
+        ]
+        
+    # elif x==5: #vtkPartialVolumeModeller not yet wrapped for python
+    else:
+         pup_block = [\
+        ('Name:',  T_FName, 0, 399, 'File name to save the voxel data in' ),\
+        ('Scale:', T_Scale, 0.001, 1000.0, 'Scale between blender units and voxels'),\
+        ]
+       
+
 
     if not Draw.PupBlock('Blender VTK voxelizer', pup_block):
         return
@@ -206,7 +343,8 @@ def main():
         print_info(VERB, "* Check whether selected objects have a closed surface.\n")
         num_open_edges = get_num_open_edges(selection)
         print_info(VERB, "  Found %d open edge(s).\n"%num_open_edges)
-        if num_open_edges > 0:
+        Draw.PupMenu("Found %d open edge(s).%%t|Continue"%num_open_edges)
+        if x==1 and num_open_edges > 0:
              print_info(VERB, " -> Voxelization might suffer from artefacts!\n")
              info_str= "Found %d open edge(s). Voxelization might suffer from artefacts!"%num_open_edges
              info_str= info_str + "%t|Continue%x0|Stop%x1"
@@ -216,11 +354,25 @@ def main():
                  return
              
          
-    print_info(VERB, "* Voxelize selection.\n")
-    image = voxelize(selection, T_Scale.val)
+    Window.WaitCursor(1)
+    print_info(VERB, "* Voxelizing selection.\n")
+
+    if   x==1:
+        image= voxelizer_vol_naa(selection, T_Scale.val)
+        Draw.PupMenu("Increasing the scale factor can help if the result contains artefacts.%t|Continue")   
+    elif x==2:
+        image= voxelizer_surf_naa_vtkImplicitModeller(selection, T_Scale.val, T_Dist.val)
+    elif x==3:
+        image= voxelizer_surf_naa_vtkVoxelModeller(selection, T_Scale.val)
+    elif x==4:
+        image= voxelizer_surf_aa(selection, T_Scale.val, T_Dist.val)
+    # elif x==5: #vtkPartialVolumeModeller not yet wrapped for python
+    #     image= voxelizer_vol_aa(selection, T_Scale.val)
     
     write_image(image, T_FName.val)
     print_info(VERB, "Image has been written to '%s'.\n"%T_FName.val)
+    Window.WaitCursor(0)
+    print_info(VERB, "Script Execution Time: %f\n"%(time.time()-ts))
     print_info(VERB, "All done.\n")
     Draw.PupMenu("Finished voxelization.%t")
 
