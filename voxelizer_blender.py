@@ -19,6 +19,7 @@ The script voxelizes slected meshe surfacess into a voxel representation and sav
 ####David Doria: vtkVoxelizePolyData: http://www.midasjournal.org/browse/publication/713
 
 import sys,os
+import math
 import bpy
 from Blender import Draw, Scene, Window
 
@@ -124,34 +125,9 @@ def voxelize(selection, scale):
     ps1= 1.0/scale  # pixel size for the stencil, make sure it's a float division!
     ps2= 1.0        # pixel size for the image
 
-    # # Convert a surface mesh into an image stencil that can be used to mask an 
-    # # image with vtkImageStencil.
-    # polyToStencilFilter = vtk.vtkPolyDataToImageStencil()
-    # polyToStencilFilter.SetInput(stripper.GetOutput())
-    # polyToStencilFilter.SetOutputWholeExtent(minX, maxX, minY, maxY, minZ, maxZ)
-    # polyToStencilFilter.SetOutputSpacing(ps1, ps1, ps1)
-    # polyToStencilFilter.SetOutputOrigin(0.0, 0.0, 0.0)
-    # add_progress_observer(polyToStencilFilter)
-    # polyToStencilFilter.Update()
-    
-    # # Create an empty (3D) image of appropriate size.
-    # image = vtk.vtkImageData();
-    # image.SetSpacing(ps2, ps2, ps2);
-    # image.SetOrigin(0.0, 0.0, 0.0);
-    # image.SetExtent(minX, maxX, minY, maxY, minZ, maxZ);
-    # image.SetScalarTypeToUnsignedChar();
-    # image.AllocateScalars(); #d: this causes blender to crash if not enough space can be allocated; how can we cach this C-error in Python to keep at least blender alive?
-    # ##see patch: http://vtk.1045678.n5.nabble.com/Re-patch-for-turning-almost-all-VTK-errors-into-Python-exceptions-IMPROVED-td1251918.html
-    # # Mask the empty image with the image stencil.
-    # stencil = vtk.vtkImageStencil()
-    # stencil.SetInput(image)
-    # stencil.SetStencil(polyToStencilFilter.GetOutput())
-    # stencil.ReverseStencilOn()
-    # stencil.SetBackgroundValue(255.0)
-    # add_progress_observer(stencil)
-    # stencil.Update()
 
-    maxDistance= 0.5/scale #SetMaximumDistance expects distance in mesh units, not output voxel size
+    maxDistance= .7/scale #SetMaximumDistance expects distance in mesh units, not output voxel size
+    print_info(VERB, " maxDistance is %f\n"%(maxDistance)) #"thickness" of walls in output
    
     voxelizer = vtk.vtkImplicitModeller()
 
@@ -162,25 +138,39 @@ def voxelize(selection, scale):
     voxelizer.SetSampleDimensions((-minX+maxX),(-minY+maxY),(-minZ+maxZ))
     print_info(VERB, "  SampleDimensions are %s\n"%str(((-minX+maxX),(-minY+maxY),(-minZ+maxZ)))) #dimensions of the resulting image
     #voxelizer.SetModelBounds(minX, maxX, minY, maxY, minZ, maxZ)
-    #voxelizer.SetMaximumDistance(maxDistance) 
-    #voxelizer.SetMaximumDistance(maxDistance*maxDistance) #for some reason vtkImplicitModeller voxels up to around maxDistance*10. Why?
-    voxelizer.SetMaximumDistance(maxDistance/1.4142135/1) #for some reason vtkImplicitModeller voxels up to around maxDistance*10. Why?
-    print_info(VERB, " maxDistance is %f\n"%(voxelizer.GetMaximumDistance())) #"thickness" of walls in output
-    #voxelizer.ScaleToMaximumDistanceOn()
-    voxelizer.ScaleToMaximumDistanceOff()
-    #voxelizer.SetOutputScalarTypeToUnsignedChar()
+    voxelizer.SetMaximumDistance(maxDistance) 
+    #voxelizer.SetMaximumDistance(maxDistance/scale) 
+    #voxelizer.SetMaximumDistance(maxDistance*2/10) 
+    #voxelizer.SetMaximumDistance(math.sqrt(maxDistance)*scale) 
+    #voxelizer.SetMaximumDistance(maxDistance*maxDistance) 
+    #voxelizer.SetMaximumDistance(math.sqrt(maxDistance)) 
+    #voxelizer.SetMaximumDistance(maxDistance/1.4142135/10) #for some reason vtkImplicitModeller voxels up to around maxDistance*10. Why?
+    print_info(VERB, " voxelizer.GetMaximumDistance is %f\n"%(voxelizer.GetMaximumDistance())) #"thickness" of walls in output
+    voxelizer.ScaleToMaximumDistanceOn()
+    #voxelizer.ScaleToMaximumDistanceOff()
+    voxelizer.SetOutputScalarTypeToUnsignedChar()
     voxelizer.CappingOff() #The outer boundary of the structured point set can be assigned a particular value. outer boundary == convex hull ???
     #voxelizer.SetCapValue() #The CapValue is also used as an initial distance value at each point in the dataset.
-    #voxelizer.SetAdjustDistance #useful to avoid +/-1 of bonds as done above?
+    voxelizer.SetAdjustDistance(0) #useful to avoid +/-1 of bonds as done above?
     #voxelizer.SetProcessModeToPerCell()
     voxelizer.SetProcessModeToPerVoxel() #only PerVoxel is multithreaded
     #voxelizer.SetNumberOfThreads(4) #not needed
+    print voxelizer
 
     add_progress_observer(voxelizer)
     voxelizer.Update()
 
-
     return voxelizer.GetOutput()
+
+    # thresholder = vtk.vtkImageThreshold()
+    # thresholder.SetInputConnection(voxelizer.GetOutputPort())
+    # thresholder.ThresholdByLower(maxDistance)
+    # #thresholder.SetOutputScalarTypeToUnsignedChar()
+    # thresholder.SetOutValue(maxDistance)
+    # #thresholder.SetInValue(0)
+    # thresholder.Update()
+
+    # return thresholder.GetOutput()
     
 
 def main():
