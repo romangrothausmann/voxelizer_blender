@@ -24,20 +24,29 @@ import time
 import bpy
 from Blender import Draw, Scene, Window
 
+
+#sys.exit= None ##sys.exit() will quit blender immediately! see bottom of: http://www.blender.org/documentation/blender_python_api_2_61_4/info_gotcha.html
+OK_vtk=0
+OK_vtkblender=0
+
 try:
     import vtk
+    OK_vtk=1
 except ImportError, error:
     sys.stderr.write("Error: %s.\n"%error)
     sys.stderr.write("Please check if the vtk library for Python is correctly installed.\n")
-    sys.exit(1)
+    #sys.exit(1)
+    #return #return outside function not possible
+    OK_vtk=0
 
 try:
     import VTKBlender
+    OK_vtkblender=1
 except ImportError, error:
     sys.stderr.write("Error: %s.\n"%error)
     sys.stderr.write("Please check if the VTKBlender library for Python is correctly installed.\n")
-    sys.exit(1)
-
+    #sys.exit(1)
+    OK_vtkblender=0
 
 ##### globals and defaults #####################################################
 
@@ -118,10 +127,10 @@ def voxelizer_vol_naa(selection, scale):
     #(minX_1, maxX_1, minY_1, maxY_1, minZ_1, maxZ_1) = (minX-1, maxX+1, minY-1, maxY+1, minZ-1, maxZ+1)
     print_info(VERB, "  Selection bounds are %s\n"%str((minX, maxX, minY, maxY, minZ, maxZ)) ) #dimensions of the resulting image
 
-    # d: Kommentar: Was macht vtkStripper.
-    stripper = vtk.vtkStripper()
-    stripper.SetInput(selection)
-    stripper.Update()
+    # # vtkTriangleFilter ment to be used instead? not needed for vtkPolyDataToImageStencil
+    # stripper = vtk.vtkStripper()
+    # stripper.SetInput(selection)
+    # stripper.Update()
 
     ps1= 1.0/scale  # pixel size for the stencil, make sure it's a float division!
     ps2= 1.0        # pixel size for the image
@@ -129,7 +138,9 @@ def voxelizer_vol_naa(selection, scale):
     # Convert a surface mesh into an image stencil that can be used to mask an 
     # image with vtkImageStencil.
     polyToStencilFilter = vtk.vtkPolyDataToImageStencil()
-    polyToStencilFilter.SetInput(stripper.GetOutput())
+    #polyToStencilFilter.SetInputConnection(stripper.GetOutputPort())
+    #polyToStencilFilter.SetInput(stripper.GetOutput())
+    polyToStencilFilter.SetInput(selection)
     polyToStencilFilter.SetOutputWholeExtent(minX, maxX, minY, maxY, minZ, maxZ)
     polyToStencilFilter.SetOutputSpacing(ps1, ps1, ps1)
     polyToStencilFilter.SetOutputOrigin(0.0, 0.0, 0.0)
@@ -199,6 +210,8 @@ def voxelizer_surf_naa_vtkImplicitModeller(selection, scale, dist):
     thresholder.SetOutputScalarTypeToUnsignedChar()
     thresholder.SetOutValue(255)
     thresholder.SetInValue(0)
+
+    add_progress_observer(thresholder)
     thresholder.Update()
 
     return thresholder.GetOutput()
@@ -270,7 +283,57 @@ def voxelizer_surf_aa(selection, scale, dist):
     return voxelizer.GetOutput()
 
 
-#def voxelizer_vol_aa(selection, scale): #vtkPartialVolumeModeller not yet wrapped for python
+def voxelizer_vol_aa(selection, scale, size= 0): #vtkPartialVolumeModeller not yet included in standart vtk release
+
+    # Get selection boundaries.
+    (minX, maxX, minY, maxY, minZ, maxZ) = [int(x*scale) for x in selection.GetBounds()] #convert tuple of floats to ints 
+    (minX, maxX, minY, maxY, minZ, maxZ) = (minX-1, maxX+1, minY-1, maxY+1, minZ-1, maxZ+1)
+    #(minX_1, maxX_1, minY_1, maxY_1, minZ_1, maxZ_1) = (minX-1, maxX+1, minY-1, maxY+1, minZ-1, maxZ+1)
+    print_info(VERB, "  Selection bounds are %s\n"%str((minX, maxX, minY, maxY, minZ, maxZ)) ) #dimensions of the resulting image
+
+    # fillHolesFilter= vtk.vtkFillHolesFilter()
+    # fillHolesFilter.SetInput(selection)
+    # fillHolesFilter.SetHoleSize(size)
+
+    # add_progress_observer(fillHolesFilter)
+    # fillHolesFilter.Update()
+    
+    # cleanFilter= vtk.vtkCleanPolyData()
+    # cleanFilter.SetInputConnection(fillHolesFilter.GetOutputPort())
+
+    # add_progress_observer(cleanFilter)
+    # cleanFilter.Update()
+
+    converter = vtk.vtkDelaunay3D()
+
+    converter.SetInput(selection)
+    #converter.SetInputConnection(cleanFilter->GetOutputPort())
+
+    add_progress_observer(converter)
+    converter.Update()
+
+    voxelizer = vtk.vtkPartialVolumeModeller()
+
+    voxelizer.SetModelBounds(selection.GetBounds())
+    voxelizer.SetSampleDimensions((-minX+maxX),(-minY+maxY),(-minZ+maxZ))
+    print_info(VERB, "  SampleDimensions are %s\n"%str(((-minX+maxX),(-minY+maxY),(-minZ+maxZ)))) #dimensions of the resulting image
+    voxelizer.SetInputConnection(converter.GetOutputPort());
+
+    add_progress_observer(voxelizer)
+    voxelizer.Update()
+
+    return voxelizer.GetOutput()
+
+    # shiftScale = vtk.vtkImageShiftScale()
+    # shiftScale.SetShift(0.0)
+    # shiftScale.SetScale(255.0)
+    # shiftScale.SetOutputScalarTypeToUnsignedChar()
+    # shiftScale.SetInputConnection(partialVolumeModeller->GetOutputPort())
+
+    # add_progress_observer(shiftScale)
+    # shiftScale.Update()
+
+    # return shiftScale.GetOutput()
 
 
 def main():
@@ -279,8 +342,8 @@ def main():
     if not scn.objects.context:
         return
 
-    x=Draw.PupMenu('Blender VTK voxelizer%t|1: filled|2: surface only (quick)|3: surface only (artefact-free)|4: surface only ("anti-aliased")')
-    #x=Draw.PupMenu('Blender VTK voxelizer%t|1: filled|2: surface only (quick)|3: surface only (artefact-free)|4: surface only ("anti-aliased")|5: filled ("anti-aliased")') #filled ("anti-aliased") not yet wrapped for python
+    #x=Draw.PupMenu('Blender VTK voxelizer%t|1: filled|2: surface only (quick)|3: surface only (artefact-free)|4: surface only ("anti-aliased")')
+    x=Draw.PupMenu('Blender VTK voxelizer%t|1: filled|2: surface only (quick)|3: surface only (artefact-free)|4: surface only ("anti-aliased")|5: filled ("anti-aliased")') #filled ("anti-aliased") not yet wrapped for python
 	#print x
     ts=time.time()
 
@@ -295,7 +358,7 @@ def main():
         T_Check.val= 1
         pup_block = [\
         ('Name:',  T_FName, 0, 399, 'File name to save the voxel data in' ),\
-        ('Scale:', T_Scale, 0.001, 1000.0, 'Scale between blender units and voxels'),\
+        ('Scale:', T_Scale, 0.001, 1000000.0, 'Scale between blender units and voxels'),\
         '',\
         ('Check surface', T_Check, 'Check the meshes for open edges' ),\
         ]
@@ -304,7 +367,7 @@ def main():
         T_Check.val= 0
         pup_block = [\
         ('Name:',  T_FName, 0, 399, 'File name to save the voxel data in' ),\
-        ('Scale:', T_Scale, 0.001, 1000.0, 'Scale between blender units and voxels'),\
+        ('Scale:', T_Scale, 0.001, 1000000.0, 'Scale between blender units and voxels'),\
         '',\
         ('Check surface', T_Check, 'Check the meshes for open edges' ),\
         ]
@@ -313,17 +376,25 @@ def main():
         T_Check.val= 0
         pup_block = [\
         ('Name:',  T_FName, 0, 399, 'File name to save the voxel data in' ),\
-        ('Scale:', T_Scale, 0.001, 1000.0, 'Scale between blender units and voxels'),\
+        ('Scale:', T_Scale, 0.001, 1000000.0, 'Scale between blender units and voxels'),\
         ('Thickness:', T_Dist, -1000.0, 1000.0, 'Voxlize up to this thickness (> 0: mesh units, < 0: voxel units; only used for choice 2 or 4)'),\
         '',\
         ('Check surface', T_Check, 'Check the meshes for open edges' ),\
         ]
         
-    # elif x==5: #vtkPartialVolumeModeller not yet wrapped for python
+    elif x==5: 
+        T_Check.val= 1
+        pup_block = [\
+        ('Name:',  T_FName, 0, 399, 'File name to save the voxel data in' ),\
+        ('Scale:', T_Scale, 0.001, 1000000.0, 'Scale between blender units and voxels'),\
+        '',\
+        ('Check surface', T_Check, 'Check the meshes for open edges' ),\
+        ]
+         
     else:
          pup_block = [\
         ('Name:',  T_FName, 0, 399, 'File name to save the voxel data in' ),\
-        ('Scale:', T_Scale, 0.001, 1000.0, 'Scale between blender units and voxels'),\
+        ('Scale:', T_Scale, 0.001, 1000000.0, 'Scale between blender units and voxels'),\
         ]
        
 
@@ -359,6 +430,7 @@ def main():
 
     if   x==1:
         image= voxelizer_vol_naa(selection, T_Scale.val)
+        Window.WaitCursor(0)
         Draw.PupMenu("Increasing the scale factor can help if the result contains artefacts.%t|Continue")   
     elif x==2:
         image= voxelizer_surf_naa_vtkImplicitModeller(selection, T_Scale.val, T_Dist.val)
@@ -366,8 +438,8 @@ def main():
         image= voxelizer_surf_naa_vtkVoxelModeller(selection, T_Scale.val)
     elif x==4:
         image= voxelizer_surf_aa(selection, T_Scale.val, T_Dist.val)
-    # elif x==5: #vtkPartialVolumeModeller not yet wrapped for python
-    #     image= voxelizer_vol_aa(selection, T_Scale.val)
+    elif x==5: 
+        image= voxelizer_vol_aa(selection, T_Scale.val)
     
     write_image(image, T_FName.val)
     print_info(VERB, "Image has been written to '%s'.\n"%T_FName.val)
@@ -377,6 +449,7 @@ def main():
     Draw.PupMenu("Finished voxelization.%t")
 
 
-if __name__ == '__main__':
+if OK_vtkblender and OK_vtk and __name__ == '__main__':
     main()
-
+else:
+    Draw.PupMenu("Dependencies not met (see console). Voxelization aborted.%t")
