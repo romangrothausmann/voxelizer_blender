@@ -103,6 +103,7 @@ def write_image(image, filename):
 
 def blender2vtk(blender_selection):
     """Convert selected blender meshes to one vtkPolydata object"""
+    
     appendFilter = vtk.vtkAppendPolyData()
     polydata = vtk.vtkPolyData()
 
@@ -113,29 +114,82 @@ def blender2vtk(blender_selection):
         # transform local coordinates to world coordinates.
         bmesh.transform(meshobject.matrix, recalc_normals=True)
         polydata = VTKBlender.BlenderToPolyData(bmesh)
-        appendFilter.AddInput(polydata)
+
+        # ## cleanFilter not needed ?
+        # cleanFilter= vtk.vtkCleanPolyData()
+        # cleanFilter.SetInput(polydata)
+        # cleanFilter.ConvertStripsToPolysOn()
+        # cleanFilter.ConvertPolysToLinesOn()
+        # cleanFilter.ConvertLinesToPointsOn()
+        # cleanFilter.PointMergingOn()
+        # cleanFilter.PieceInvariantOn()#load all into memory, makes result reproducealbe
+        # #add_progress_observer(cleanFilter)
+        # cleanFilter.Update()
+
+
+        # VTKwriter = vtk.vtkXMLPolyDataWriter()#for *.vtp
+        # #VTKwriter = vtk.vtkDataSetWriter()#for *.vtk
+        # #VTKwriter.SetInputConnection(triangulator.GetOutputPort())
+        # VTKwriter.SetInputConnection(cleanFilter.GetOutputPort())
+        # #VTKwriter.SetInput(cleanFilter.GetOutput())
+        # #VTKwriter.SetInput(polydata)
+        # VTKwriter.SetFileName("/tmp/last-polydata_test.vtp")
+        # #VTKwriter.SetFileTypeToBinary()#tetgen needs binary, ASCII is default!
+        # VTKwriter.Write()
+        # VTKwriter.Update()
+
+        appendFilter.AddInput(polydata) #under C++ it is AddInputData(polydata), why?
 
     appendFilter.Update()
-    return appendFilter.GetOutput()
+
+    ## cleanFilter needed to merge boundary edges, non-manifold edges cannot be removed!
+    cleanFilter= vtk.vtkCleanPolyData()
+    cleanFilter.SetInputConnection(appendFilter.GetOutputPort())
+    cleanFilter.ConvertStripsToPolysOn()
+    cleanFilter.ConvertPolysToLinesOn()
+    cleanFilter.ConvertLinesToPointsOn()
+    cleanFilter.PointMergingOn()#has to be on for merging boundary edges
+    cleanFilter.PieceInvariantOn()#load all into memory, makes result reproducealbe
+    #add_progress_observer(cleanFilter)
+    cleanFilter.Update()
+
+    #del appendFilter #appendFilter.Delete()#under C++
+    
+    VTKwriter = vtk.vtkXMLPolyDataWriter()#for *.vtp
+    #VTKwriter = vtk.vtkDataSetWriter()#for *.vtk
+    #VTKwriter.SetInputConnection(triangulator.GetOutputPort())
+    #VTKwriter.SetInputConnection(appendFilter.GetOutputPort())
+    VTKwriter.SetInputConnection(cleanFilter.GetOutputPort())
+    #VTKwriter.SetInput(cleanFilter.GetOutput())
+    #VTKwriter.SetInput(polydata)
+    VTKwriter.SetFileName("/tmp/last-polydata_test.vtp")
+    #VTKwriter.SetFileTypeToBinary()#for vtkDataSetWriter, tetgen needs binary, ASCII is default!
+    VTKwriter.SetDataModeToBinary()#for vtkXMLPolyDataWriter
+    VTKwriter.Write()
+    VTKwriter.Update()
+
+
+    #return appendFilter.GetOutput()
+    return cleanFilter.GetOutput()
     
 def fill_holes(selection):
 
     fillHolesFilter= vtk.vtkFillHolesFilter()
 
     fillHolesFilter.SetInput(selection)
-    #fillHolesFilter.SetHoleSize(100000)
+    fillHolesFilter.SetHoleSize(0.5)
     add_progress_observer(fillHolesFilter)
     fillHolesFilter.Update()
     
-    return fillHolesFilter.GetOutput()
+    #return fillHolesFilter.GetOutput()
 
     ## cleanFilter not needed ?
-    # cleanFilter= vtk.vtkCleanPolyData()
-    # cleanFilter.SetInputConnection(fillHolesFilter.GetOutputPort())
-    # add_progress_observer(cleanFilter)
-    # cleanFilter.Update()
+    cleanFilter= vtk.vtkCleanPolyData()
+    cleanFilter.SetInputConnection(fillHolesFilter.GetOutputPort())
+    add_progress_observer(cleanFilter)
+    cleanFilter.Update()
 
-    # return cleanFilter.GetOutput()
+    return cleanFilter.GetOutput()
 
 def voxelizer_vol_naa(selection, scale):
     # voxelize all objects of the selction according to specified scaling of the blender units
@@ -310,20 +364,82 @@ def voxelizer_vol_aa(selection, scale, size= 0): #vtkPartialVolumeModeller not y
     #(minX_1, maxX_1, minY_1, maxY_1, minZ_1, maxZ_1) = (minX-1, maxX+1, minY-1, maxY+1, minZ-1, maxZ+1)
     print_info(VERB, "  Selection bounds are %s\n"%str((minX, maxX, minY, maxY, minZ, maxZ)) ) #dimensions of the resulting image
 
-    ##build up a vtkUnstructuredGrid from vtkPolyData by tetrahedralization
-    converter = vtk.vtkDelaunay3D()
+    # ##build up a vtkUnstructuredGrid from vtkPolyData by tetrahedralization with vtkDelaunay3D
+    # converter = vtk.vtkDelaunay3D()
 
-    converter.SetInput(selection)
+    # converter.SetInput(selection)
 
-    add_progress_observer(converter)
-    converter.Update()
+    # add_progress_observer(converter)
+    # converter.Update()
+
+    ##build up a vtkUnstructuredGrid from vtkPolyData by tetrahedralization with tetgen
+    
+    tetgen_in_fn="/tmp/voxelizer-tetgen_in.vtk"
+    tetgen_out_fn="/tmp/voxelizer-tetgen_in.1.vtk"
+
+    ##tetgen can only handle triangles, blender also supports quads
+    triangulator= vtk.vtkTriangleFilter()
+    triangulator.SetInput(selection)
+    triangulator.Update()
+
+    # ## cleanFilter not needed ?
+    # cleanFilter= vtk.vtkCleanPolyData()
+    # cleanFilter.SetInputConnection(triangulator.GetOutputPort())
+    # cleanFilter.ConvertStripsToPolysOn()
+    # cleanFilter.ConvertPolysToLinesOn()
+    # cleanFilter.ConvertLinesToPointsOn()
+    # cleanFilter.PointMergingOn()
+    # cleanFilter.PieceInvariantOn()#load all into memory, makes result reproducealbe
+    # #add_progress_observer(cleanFilter)
+    # cleanFilter.Update()
+
+    #selection= cleanFilter.GetOutput()
+    selection= triangulator.GetOutput()
+    num_open_edges = get_num_open_edges(selection)
+    if num_open_edges > 0:
+        print_info(VERB, "extra: Found %d open edge(s) after filling holes. This should not happen\n"%num_open_edges)
+        Draw.PupMenu("extra: Found %d open edge(s) after filling holes. This should not happen. Voxelization aborted.%%t"%num_open_edges)
+    else:
+        print_info(VERB, "extra: Found no open edges after filling holes.\n")
+        Draw.PupMenu("extra: Found no open edges after filling holes.")
+
+    #VTKwriter = vtk.vtkXMLPolyDataWriter()#for *.vtp
+    VTKwriter = vtk.vtkDataSetWriter()#for *.vtk
+    #VTKwriter.SetInputConnection(triangulator.GetOutputPort())
+    #VTKwriter.SetInputConnection(cleanFilter.GetOutputPort())
+    #VTKwriter.SetInput(cleanFilter.GetOutput())
+    VTKwriter.SetInput(selection)
+    VTKwriter.SetFileName(tetgen_in_fn)
+    VTKwriter.SetFileTypeToBinary()#tetgen needs binary, ASCII is default!
+    VTKwriter.Write()
+    VTKwriter.Update()
+
+    ####Now run tetgen externally
+    
+    cmd= "tetgen -K -BNEF -Q" + " " + tetgen_in_fn #-d creates convex hull!!!
+    print cmd
+    sys.stdout.flush()
+
+    ret= os.system(cmd)
+    if (ret): 
+        print ret
+        #sys.exit(1)
+        return
+
+
+    #VTKreader = vtkXMLPolyDataReader()#for *.vtp
+    VTKreader = vtk.vtkDataSetReader()#for *.vtk
+    VTKreader.SetFileName(tetgen_out_fn)
+    VTKreader.Update()
+
 
     voxelizer = vtk.vtkPartialVolumeModeller()
 
     voxelizer.SetModelBounds(selection.GetBounds())
     voxelizer.SetSampleDimensions((-minX+maxX),(-minY+maxY),(-minZ+maxZ))
     print_info(VERB, "  SampleDimensions are %s\n"%str(((-minX+maxX),(-minY+maxY),(-minZ+maxZ)))) #dimensions of the resulting image
-    voxelizer.SetInputConnection(converter.GetOutputPort());
+    #voxelizer.SetInputConnection(converter.GetOutputPort())
+    voxelizer.SetInputConnection(VTKreader.GetOutputPort())
 
     add_progress_observer(voxelizer)
     voxelizer.Update()
@@ -423,13 +539,21 @@ def main():
         if num_open_edges > 0:
             if x==1:
                 print_info(VERB, " -> Voxelization might suffer from artefacts!\n")
-                info_str= "Found %d open edge(s). Voxelization might suffer from artefacts!%%t|Continue%x0|Fill holes%x1|Stop%x2"%num_open_edges
+                info_str= "Found %d open edge(s). Voxelization might suffer from artefacts!%%t|Continue%%x0|Fill holes%%x1|Stop%%x2"%num_open_edges
             else:
-                info_str= "Found %d open edge(s).%%t|Continue%x0|Fill holes%x1|Stop%x2"%num_open_edges
+                info_str= "Found %d open edge(s).%%t|Continue%%x0|Fill holes%%x1|Stop%%x2"%num_open_edges
 
             choice= Draw.PupMenu(info_str)
             if choice==1:
                 selection= fill_holes(selection)
+                num_open_edges = get_num_open_edges(selection)
+                if num_open_edges > 0:
+                    print_info(VERB, " Found %d open edge(s) after filling holes. This should not happen\n"%num_open_edges)
+                    Draw.PupMenu("Found %d open edge(s) after filling holes. This should not happen. Voxelization aborted.%%t"%num_open_edges)
+                    #return
+                else:
+                    print_info(VERB, " Found no open edges after filling holes.\n")
+                    Draw.PupMenu("Found no open edges after filling holes.")
             elif choice==2:
                 print_info(VERB, " --> Voxelization aborted.\n")
                 Draw.PupMenu("Voxelization aborted.%t")
