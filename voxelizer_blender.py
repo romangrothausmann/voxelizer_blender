@@ -25,7 +25,7 @@ import bpy
 from Blender import Draw, Scene, Window
 
 
-#sys.exit= None ##sys.exit() will quit blender immediately! see bottom of: http://www.blender.org/documentation/blender_python_api_2_61_4/info_gotcha.html
+#sys.exit= None ##sys.exit() will quit blender immediately! see bottom of: http://www.blender.org/documentation/blender_python_api_2_61_4/info_gotcha.html ## sys.exit= None does not prevent Error: vtkUnsignedCharArray (0x3577e40): Unable to allocate 8036054027 elements of size 1 bytes.
 OK_vtk=0
 OK_vtkblender=0
 
@@ -118,6 +118,25 @@ def blender2vtk(blender_selection):
     appendFilter.Update()
     return appendFilter.GetOutput()
     
+def fill_holes(selection):
+
+    fillHolesFilter= vtk.vtkFillHolesFilter()
+
+    fillHolesFilter.SetInput(selection)
+    #fillHolesFilter.SetHoleSize(100000)
+    add_progress_observer(fillHolesFilter)
+    fillHolesFilter.Update()
+    
+    return fillHolesFilter.GetOutput()
+
+    ## cleanFilter not needed ?
+    # cleanFilter= vtk.vtkCleanPolyData()
+    # cleanFilter.SetInputConnection(fillHolesFilter.GetOutputPort())
+    # add_progress_observer(cleanFilter)
+    # cleanFilter.Update()
+
+    # return cleanFilter.GetOutput()
+
 def voxelizer_vol_naa(selection, scale):
     # voxelize all objects of the selction according to specified scaling of the blender units
     
@@ -291,23 +310,10 @@ def voxelizer_vol_aa(selection, scale, size= 0): #vtkPartialVolumeModeller not y
     #(minX_1, maxX_1, minY_1, maxY_1, minZ_1, maxZ_1) = (minX-1, maxX+1, minY-1, maxY+1, minZ-1, maxZ+1)
     print_info(VERB, "  Selection bounds are %s\n"%str((minX, maxX, minY, maxY, minZ, maxZ)) ) #dimensions of the resulting image
 
-    # fillHolesFilter= vtk.vtkFillHolesFilter()
-    # fillHolesFilter.SetInput(selection)
-    # fillHolesFilter.SetHoleSize(size)
-
-    # add_progress_observer(fillHolesFilter)
-    # fillHolesFilter.Update()
-    
-    # cleanFilter= vtk.vtkCleanPolyData()
-    # cleanFilter.SetInputConnection(fillHolesFilter.GetOutputPort())
-
-    # add_progress_observer(cleanFilter)
-    # cleanFilter.Update()
-
+    ##build up a vtkUnstructuredGrid from vtkPolyData by tetrahedralization
     converter = vtk.vtkDelaunay3D()
 
     converter.SetInput(selection)
-    #converter.SetInputConnection(cleanFilter->GetOutputPort())
 
     add_progress_observer(converter)
     converter.Update()
@@ -414,15 +420,23 @@ def main():
         print_info(VERB, "* Check whether selected objects have a closed surface.\n")
         num_open_edges = get_num_open_edges(selection)
         print_info(VERB, "  Found %d open edge(s).\n"%num_open_edges)
-        Draw.PupMenu("Found %d open edge(s).%%t|Continue"%num_open_edges)
-        if x==1 and num_open_edges > 0:
-             print_info(VERB, " -> Voxelization might suffer from artefacts!\n")
-             info_str= "Found %d open edge(s). Voxelization might suffer from artefacts!"%num_open_edges
-             info_str= info_str + "%t|Continue%x0|Stop%x1"
-             if Draw.PupMenu(info_str):
-                 print_info(VERB, " --> Voxelization aborted.\n")
-                 Draw.PupMenu("Voxelization aborted.%t")
-                 return
+        if num_open_edges > 0:
+            if x==1:
+                print_info(VERB, " -> Voxelization might suffer from artefacts!\n")
+                info_str= "Found %d open edge(s). Voxelization might suffer from artefacts!%%t|Continue%x0|Fill holes%x1|Stop%x2"%num_open_edges
+            else:
+                info_str= "Found %d open edge(s).%%t|Continue%x0|Fill holes%x1|Stop%x2"%num_open_edges
+
+            choice= Draw.PupMenu(info_str)
+            if choice==1:
+                selection= fill_holes(selection)
+            elif choice==2:
+                print_info(VERB, " --> Voxelization aborted.\n")
+                Draw.PupMenu("Voxelization aborted.%t")
+                return
+        else:
+            Draw.PupMenu("Found no open edges.")
+ 
              
          
     Window.WaitCursor(1)
