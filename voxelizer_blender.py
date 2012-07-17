@@ -142,7 +142,8 @@ def blender2vtk(blender_selection):
 
     appendFilter.Update()
 
-    ## cleanFilter needed to merge boundary edges, non-manifold edges cannot be removed!
+    ##vtkcleanFilter needed to merge boundary edges, non-manifold edges cannot be removed!
+    ##vtkGeometryFilter can do something similar
     cleanFilter= vtk.vtkCleanPolyData()
     cleanFilter.SetInputConnection(appendFilter.GetOutputPort())
     cleanFilter.ConvertStripsToPolysOn()
@@ -177,7 +178,8 @@ def fill_holes(selection):
     fillHolesFilter= vtk.vtkFillHolesFilter()
 
     fillHolesFilter.SetInput(selection)
-    fillHolesFilter.SetHoleSize(0.5)
+    #fillHolesFilter.SetHoleSize(0.5)
+    fillHolesFilter.SetHoleSize(1000000)
     add_progress_observer(fillHolesFilter)
     fillHolesFilter.Update()
     
@@ -416,7 +418,7 @@ def voxelizer_vol_aa(selection, scale, size= 0): #vtkPartialVolumeModeller not y
 
     ####Now run tetgen externally
     
-    cmd= "tetgen -K -BNEF -Q" + " " + tetgen_in_fn #-d creates convex hull!!!
+    cmd= "tetgen -q -K -BNEF -Q" + " " + tetgen_in_fn #-d creates convex hull!!!
     print cmd
     sys.stdout.flush()
 
@@ -432,6 +434,24 @@ def voxelizer_vol_aa(selection, scale, size= 0): #vtkPartialVolumeModeller not y
     VTKreader.SetFileName(tetgen_out_fn)
     VTKreader.Update()
 
+
+    ##convert tet-cells to faces not only for bondary faces as vtkGeometryFilter does
+    #VTKreader.GetOutput()#vtkDataSet *
+    #VTKreader.GetPolyDataOutput ()# vtkPolyData *
+    #VTKreader.GetStructuredPointsOutput ()#vtkStructuredPoints *
+    #VTKreader.GetStructuredGridOutput ()#vtkStructuredGrid * 
+    #VTKreader.GetUnstructuredGridOutput ()#vtkUnstructuredGrid *
+    pd= vtk.vtkPolyData()
+    pd.SetPoints(VTKreader.GetOutput().GetPoints());
+    pd.SetPolys(VTKreader.GetOutput().GetCells());
+    
+    tetcell_fn="/tmp/tet-cells.vtk"
+    VTKwriter.SetInput(pd)
+    VTKwriter.SetFileName(tetcell_fn)
+    VTKwriter.SetFileTypeToBinary()#tetgen needs binary, ASCII is default!
+    VTKwriter.Write()
+    VTKwriter.Update()
+    print_info(VERB, "Wrote %s\n"%tetcell_fn)
 
     voxelizer = vtk.vtkPartialVolumeModeller()
 
