@@ -142,10 +142,25 @@ def blender2vtk(blender_selection):
 
     appendFilter.Update()
 
-    ##vtkcleanFilter needed to merge boundary edges, non-manifold edges cannot be removed!
+    print_info(VERB, "  NumberOfLines before cleaning %d\n"%appendFilter.GetOutput().GetNumberOfLines())
+
+    ##remove the separatly stored lines from BlenderToPolyData output
+    ##vtkFeatureEdges recognises these as non-manifold edges (i.e. they are shared by NO polygon)
+    #pdata= vtk.vtkPolyData()
+    #pdata= cleanFilter.GetOutput()
+    #pdata= appendFilter.GetOutput()
+    #pdata.SetLines(None)
+    #print_info(VERB, "  NumberOfLines after removing all lines %d\n"%pdata.GetNumberOfLines())
+    ##this does the same as pdata= appendFilter.GetOutput(); pdata.SetLines(None) since pdata contains only a "pointer" not a real copy
+    appendFilter.GetOutput().SetLines(None) 
+
+    ##vtkcleanFilter needed to merge coincident boundary edges (which ought to be manifold edges), non-manifold edges cannot be removed!
+    ##torus from blender <2.50 is build up by not interconnected faces (vtk/voxelizers/voxelizer_vol_aa/test/torus_opened_10.blend) 
+    ##while torus from blender >2.60 is build up by interconnected faces (vtk/py/voxelizer/test/test_torus-cup_with_hole/torus_cup-with-hole_01.blend)
     ##vtkGeometryFilter can do something similar
     cleanFilter= vtk.vtkCleanPolyData()
     cleanFilter.SetInputConnection(appendFilter.GetOutputPort())
+    #cleanFilter.SetInput(pdata)
     cleanFilter.ConvertStripsToPolysOn()
     cleanFilter.ConvertPolysToLinesOn()
     cleanFilter.ConvertLinesToPointsOn()
@@ -153,6 +168,8 @@ def blender2vtk(blender_selection):
     cleanFilter.PieceInvariantOn()#load all into memory, makes result reproducealbe
     #add_progress_observer(cleanFilter)
     cleanFilter.Update()
+
+    print_info(VERB, "  NumberOfLines after cleaning %d\n"%cleanFilter.GetOutput().GetNumberOfLines())
 
     #del appendFilter #appendFilter.Delete()#under C++
     
@@ -173,13 +190,12 @@ def blender2vtk(blender_selection):
     #return appendFilter.GetOutput()
     return cleanFilter.GetOutput()
     
-def fill_holes(selection):
+def fill_holes(selection, hole_size):
 
     fillHolesFilter= vtk.vtkFillHolesFilter()
 
     fillHolesFilter.SetInput(selection)
-    #fillHolesFilter.SetHoleSize(0.5)
-    fillHolesFilter.SetHoleSize(1000000)
+    fillHolesFilter.SetHoleSize(hole_size)
     add_progress_observer(fillHolesFilter)
     fillHolesFilter.Update()
     
@@ -397,13 +413,13 @@ def voxelizer_vol_aa(selection, scale, size= 0): #vtkPartialVolumeModeller not y
 
     #selection= cleanFilter.GetOutput()
     selection= triangulator.GetOutput()
-    num_open_edges = get_num_open_edges(selection)
-    if num_open_edges > 0:
-        print_info(VERB, "extra: Found %d open edge(s) after filling holes. This should not happen\n"%num_open_edges)
-        Draw.PupMenu("extra: Found %d open edge(s) after filling holes. This should not happen. Voxelization aborted.%%t"%num_open_edges)
-    else:
-        print_info(VERB, "extra: Found no open edges after filling holes.\n")
-        Draw.PupMenu("extra: Found no open edges after filling holes.")
+    # num_open_edges = get_num_open_edges(selection)
+    # if num_open_edges > 0:
+    #     print_info(VERB, "extra: Found %d open edge(s) after filling holes. This should not happen\n"%num_open_edges)
+    #     Draw.PupMenu("extra: Found %d open edge(s) after filling holes. This should not happen. Voxelization aborted.%%t"%num_open_edges)
+    # else:
+    #     print_info(VERB, "extra: Found no open edges after filling holes.\n")
+    #     Draw.PupMenu("extra: Found no open edges after filling holes.")
 
     #VTKwriter = vtk.vtkXMLPolyDataWriter()#for *.vtp
     VTKwriter = vtk.vtkDataSetWriter()#for *.vtk
@@ -492,6 +508,7 @@ def main():
     # Create default Button objects.
     T_FName = Draw.Create("voxelizer_out.mhd")
     T_Scale = Draw.Create(1.0)   
+    T_Holes = Draw.Create(10.0)   
     T_Check = Draw.Create(0)     
     T_Dist  = Draw.Create(-0.7)
 
@@ -565,15 +582,25 @@ def main():
 
             choice= Draw.PupMenu(info_str)
             if choice==1:
-                selection= fill_holes(selection)
-                num_open_edges = get_num_open_edges(selection)
-                if num_open_edges > 0:
-                    print_info(VERB, " Found %d open edge(s) after filling holes. This should not happen\n"%num_open_edges)
-                    Draw.PupMenu("Found %d open edge(s) after filling holes. This should not happen. Voxelization aborted.%%t"%num_open_edges)
-                    #return
-                else:
-                    print_info(VERB, " Found no open edges after filling holes.\n")
-                    Draw.PupMenu("Found no open edges after filling holes.")
+
+                pup_block = [\
+                ('Hole radius:', T_Holes, 0.0, 1000000.0, 'Fill holes up to this radius.'),\
+                ]
+ 
+                while(1):
+                    Draw.PupBlock('Specify hole radius', pup_block)
+
+                    selection= fill_holes(selection, T_Holes.val)
+                    num_open_edges = get_num_open_edges(selection)
+                    if num_open_edges > 0:
+                        print_info(VERB, " Found %d open edge(s) after filling holes.\n"%num_open_edges)
+                        choice2= Draw.PupMenu("Found %d open edge(s) after filling holes.%%t|Continue%%x0|Fill holes again%%x1"%num_open_edges)
+                        if choice2==0:
+                            break
+                    else:
+                        print_info(VERB, " Found no open edges after filling holes.\n")
+                        Draw.PupMenu("Found no open edges after filling holes.")
+                        break
             elif choice==2:
                 print_info(VERB, " --> Voxelization aborted.\n")
                 Draw.PupMenu("Voxelization aborted.%t")
