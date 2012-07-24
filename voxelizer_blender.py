@@ -374,7 +374,7 @@ def voxelizer_surf_aa(selection, scale, dist):
     return voxelizer.GetOutput()
 
 
-def voxelizer_vol_aa(selection, scale, fn_out): #vtkPartialVolumeModeller not yet included in standart vtk release
+def voxelizer_vol_aa(selection, scale): #vtkPartialVolumeModeller not yet included in standart vtk release
 
     # Get selection boundaries.
     (minX, maxX, minY, maxY, minZ, maxZ) = [int(x*scale) for x in selection.GetBounds()] #convert tuple of floats to ints 
@@ -395,7 +395,7 @@ def voxelizer_vol_aa(selection, scale, fn_out): #vtkPartialVolumeModeller not ye
     tetgen_in_fn="/tmp/voxelizer-tetgen_in.vtk"
     tetgen_out_fn="/tmp/voxelizer-tetgen_in.1.vtk"
 
-    vtkPartialVolumeModeller_progam="voxelizer_aa_for_blender-voxelizer"
+    vtkPartialVolumeModeller_progam="voxelizer_aa_06_for_blender-voxelizer"
 
     ##tetgen can only handle triangles, blender also supports quads
     triangulator= vtk.vtkTriangleFilter()
@@ -446,17 +446,46 @@ def voxelizer_vol_aa(selection, scale, fn_out): #vtkPartialVolumeModeller not ye
         #sys.exit(1)
         return
 
-    cmd= vtkPartialVolumeModeller_progam + " " + tetgen_out_fn + " " + fn_out +  " %d %d %d"%(-minX+maxX, -minY+maxY, -minZ+maxZ)
-    print cmd
-    sys.stdout.flush()
+    # cmd= vtkPartialVolumeModeller_progam + " " + tetgen_out_fn + " " + fn_out +  " %d %d %d"%(-minX+maxX, -minY+maxY, -minZ+maxZ)
+    # print cmd
+    # sys.stdout.flush()
 
-    ret= os.system(cmd)
-    if (ret): 
-        print "Voxelization failed! Return value of " + vtkPartialVolumeModeller_progam + ": %d"%ret
-        #sys.exit(1)
-        return
+    # ret= os.system(cmd)
+    # if (ret): 
+    #     print "Voxelization failed! Return value of " + vtkPartialVolumeModeller_progam + ": %d"%ret
+    #     #sys.exit(1)
+    #     return
 
-    return 
+    # return 
+
+    ##read in tetgen output
+    #VTKreader = vtkXMLPolyDataReader()#for *.vtp
+    VTKreader = vtk.vtkDataSetReader()#for *.vtk
+    VTKreader.SetFileName(tetgen_out_fn)
+    VTKreader.Update()
+    print_info(VERB, "  Read %s\n"%tetgen_out_fn)
+
+    ##do the voxelization with vtkPartialVolumeModeller
+    voxelizer = vtk.vtkPartialVolumeModeller()
+
+    voxelizer.SetModelBounds(selection.GetBounds())
+    voxelizer.SetSampleDimensions((-minX+maxX),(-minY+maxY),(-minZ+maxZ))
+    print_info(VERB, "  SampleDimensions are %s\n"%str(((-minX+maxX),(-minY+maxY),(-minZ+maxZ)))) #dimensions of the resulting image
+    #voxelizer.SetInputConnection(converter.GetOutputPort())
+    voxelizer.SetInputConnection(VTKreader.GetOutputPort())
+
+    add_progress_observer(voxelizer)
+    voxelizer.Update()
+
+    ##Scale values to range necessary for image file formats.
+    shiftScale = vtk.vtkImageShiftScale()
+    shiftScale.SetShift(0.0)
+    shiftScale.SetScale(255.0)
+    shiftScale.SetOutputScalarTypeToUnsignedChar()
+    shiftScale.SetInputConnection(voxelizer.GetOutputPort())
+
+    return shiftScale.GetOutput()
+
 
 
 def main():
@@ -553,7 +582,8 @@ def main():
                 ]
  
                 while(1):
-                    Draw.PupBlock('Specify hole radius', pup_block)
+                    if not Draw.PupBlock('Specify hole radius', pup_block):
+                        return
 
                     selection= fill_holes(selection, T_Holes.val)
                     num_open_edges = get_num_open_edges(selection)
@@ -566,7 +596,8 @@ def main():
                         print_info(VERB, " Found no open edges after filling holes.\n")
                         Draw.PupMenu("Found no open edges after filling holes.")
                         break
-            elif choice==2:
+            #elif choice==2:
+            elif choice!=0:
                 print_info(VERB, " --> Voxelization aborted.\n")
                 Draw.PupMenu("Voxelization aborted.%t")
                 return
@@ -581,25 +612,26 @@ def main():
     if   x==1:
         image= voxelizer_vol_naa(selection, T_Scale.val)
         Window.WaitCursor(0)
-        Draw.PupMenu("Increasing the scale factor can help if the result contains artefacts.%t|Continue")
-        write_image(image, T_FName.val)
+        Draw.PupMenu("Increasing the scale factor can help if the result contains artefacts.%t|Continue")   
     elif x==2:
         image= voxelizer_surf_naa_vtkImplicitModeller(selection, T_Scale.val, T_Dist.val)
-        write_image(image, T_FName.val)
     elif x==3:
         image= voxelizer_surf_naa_vtkVoxelModeller(selection, T_Scale.val)
-        write_image(image, T_FName.val)
     elif x==4:
         image= voxelizer_surf_aa(selection, T_Scale.val, T_Dist.val)
-        write_image(image, T_FName.val)
     elif x==5: 
-        voxelizer_vol_aa(selection, T_Scale.val, T_FName.val)
+        image= voxelizer_vol_aa(selection, T_Scale.val)
     
-    print_info(VERB, "Image has been written to '%s'.\n"%T_FName.val)
-    Window.WaitCursor(0)
-    print_info(VERB, "Script Execution Time: %f\n"%(time.time()-ts))
-    print_info(VERB, "All done.\n")
-    Draw.PupMenu("Finished voxelization.%t")
+    if not image:
+        print_info(VERB, "Voxelization failed!\n")
+        Draw.PupMenu("Voxelization failed!%t|OK")  
+    else:
+        write_image(image, T_FName.val)
+        print_info(VERB, "Image has been written to '%s'.\n"%T_FName.val)
+        print_info(VERB, "Script Execution Time: %f\n"%(time.time()-ts))
+        Window.WaitCursor(0)
+        print_info(VERB, "Finished voxelization.\n")
+        Draw.PupMenu("Finished voxelization.%t")
 
 
 if OK_vtkblender and OK_vtk and __name__ == '__main__':
