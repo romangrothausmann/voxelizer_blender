@@ -13,10 +13,6 @@ __bpydoc__ = """\
 The script voxelizes slected meshes into a voxel representation and saves it to a MetaFile (*.mhd). The image resolution is chosen one-to-one to blender units and is scaled by the specified factor. Even open meshes can be voxelized, but can result in artefacts.
 """
 
-######builds on voxelizer_blender_04_r4.py and voxelizer_surf_aa_02.cxx
-####URLs for voxelization
-####This implementaiton uses PolyDataToImageStencil (i.e. link against vtkHybrid) as: http://www.cmake.org/Wiki/VTK/Examples/PolyDataToImageData
-####David Doria: vtkVoxelizePolyData: http://www.midasjournal.org/browse/publication/713
 
 import sys,os
 import math
@@ -114,31 +110,7 @@ def blender2vtk(blender_selection):
         # transform local coordinates to world coordinates.
         bmesh.transform(meshobject.matrix, recalc_normals=True)
         polydata = VTKBlender.BlenderToPolyData(bmesh)
-
-        # ## cleanFilter not needed ?
-        # cleanFilter= vtk.vtkCleanPolyData()
-        # cleanFilter.SetInput(polydata)
-        # cleanFilter.ConvertStripsToPolysOn()
-        # cleanFilter.ConvertPolysToLinesOn()
-        # cleanFilter.ConvertLinesToPointsOn()
-        # cleanFilter.PointMergingOn()
-        # cleanFilter.PieceInvariantOn()#load all into memory, makes result reproducealbe
-        # #add_progress_observer(cleanFilter)
-        # cleanFilter.Update()
-
-
-        # VTKwriter = vtk.vtkXMLPolyDataWriter()#for *.vtp
-        # #VTKwriter = vtk.vtkDataSetWriter()#for *.vtk
-        # #VTKwriter.SetInputConnection(triangulator.GetOutputPort())
-        # VTKwriter.SetInputConnection(cleanFilter.GetOutputPort())
-        # #VTKwriter.SetInput(cleanFilter.GetOutput())
-        # #VTKwriter.SetInput(polydata)
-        # VTKwriter.SetFileName("/tmp/last-polydata_test.vtp")
-        # #VTKwriter.SetFileTypeToBinary()#tetgen needs binary, ASCII is default!
-        # VTKwriter.Write()
-        # VTKwriter.Update()
-
-        appendFilter.AddInput(polydata) #under C++ it is AddInputData(polydata), why?
+        appendFilter.AddInput(polydata) #under C++ it is AddInputData(polydata)
 
     appendFilter.Update()
 
@@ -146,50 +118,26 @@ def blender2vtk(blender_selection):
 
     ##remove the separatly stored lines from BlenderToPolyData output
     ##vtkFeatureEdges recognises these as non-manifold edges (i.e. they are shared by NO polygon)
-    #pdata= vtk.vtkPolyData()
-    #pdata= cleanFilter.GetOutput()
-    #pdata= appendFilter.GetOutput()
-    #pdata.SetLines(None)
-    #print_info(VERB, "  NumberOfLines after removing all lines %d\n"%pdata.GetNumberOfLines())
-    ##this does the same as pdata= appendFilter.GetOutput(); pdata.SetLines(None) since pdata contains only a "pointer" not a real copy
     appendFilter.GetOutput().SetLines(None) 
 
     ##vtkcleanFilter needed to merge coincident boundary edges (which ought to be manifold edges), non-manifold edges cannot be removed!
-    ##torus from blender <2.50 is build up by not interconnected faces (vtk/voxelizers/voxelizer_vol_aa/test/torus_opened_10.blend) 
-    ##while torus from blender >2.60 is build up by interconnected faces (vtk/py/voxelizer/test/test_torus-cup_with_hole/torus_cup-with-hole_01.blend)
-    ##vtkGeometryFilter can do something similar
+    ##torus from blender <2.50 is build up by not interconnected faces 
+    ##while torus from blender >2.60 is build up by interconnected faces
     cleanFilter= vtk.vtkCleanPolyData()
     cleanFilter.SetInputConnection(appendFilter.GetOutputPort())
-    #cleanFilter.SetInput(pdata)
     cleanFilter.ConvertStripsToPolysOn()
     cleanFilter.ConvertPolysToLinesOn()
     cleanFilter.ConvertLinesToPointsOn()
     cleanFilter.PointMergingOn()#has to be on for merging boundary edges
     cleanFilter.PieceInvariantOn()#load all into memory, makes result reproducealbe
-    #add_progress_observer(cleanFilter)
+    add_progress_observer(cleanFilter)
     cleanFilter.Update()
 
     print_info(VERB, "  NumberOfLines after cleaning %d\n"%cleanFilter.GetOutput().GetNumberOfLines())
 
-    #del appendFilter #appendFilter.Delete()#under C++
-    
-    VTKwriter = vtk.vtkXMLPolyDataWriter()#for *.vtp
-    #VTKwriter = vtk.vtkDataSetWriter()#for *.vtk
-    #VTKwriter.SetInputConnection(triangulator.GetOutputPort())
-    #VTKwriter.SetInputConnection(appendFilter.GetOutputPort())
-    VTKwriter.SetInputConnection(cleanFilter.GetOutputPort())
-    #VTKwriter.SetInput(cleanFilter.GetOutput())
-    #VTKwriter.SetInput(polydata)
-    VTKwriter.SetFileName("/tmp/last-polydata_test.vtp")
-    #VTKwriter.SetFileTypeToBinary()#for vtkDataSetWriter, tetgen needs binary, ASCII is default!
-    VTKwriter.SetDataModeToBinary()#for vtkXMLPolyDataWriter
-    VTKwriter.Write()
-    VTKwriter.Update()
-
-
-    #return appendFilter.GetOutput()
     return cleanFilter.GetOutput()
     
+
 def fill_holes(selection, hole_size):
 
     fillHolesFilter= vtk.vtkFillHolesFilter()
@@ -199,9 +147,7 @@ def fill_holes(selection, hole_size):
     add_progress_observer(fillHolesFilter)
     fillHolesFilter.Update()
     
-    #return fillHolesFilter.GetOutput()
-
-    ## cleanFilter needed! check with (vtk/voxelizers/voxelizer_vol_aa/test/torus_opened_10.blend) 
+    ## cleanFilter needed! 
     cleanFilter= vtk.vtkCleanPolyData()
     cleanFilter.SetInputConnection(fillHolesFilter.GetOutputPort())
     add_progress_observer(cleanFilter)
@@ -211,14 +157,11 @@ def fill_holes(selection, hole_size):
 
 def voxelizer_vol_naa(selection, scale):
     ## volume voxelization not anti-aliased
-    ## voxelize all objects of the selction according to specified scaling of the blender units
     
     # Get selection boundaries.
     (minX, maxX, minY, maxY, minZ, maxZ) = [int(x*scale) for x in selection.GetBounds()] #convert tuple of floats to ints 
     (minX, maxX, minY, maxY, minZ, maxZ) = (minX-1, maxX+1, minY-1, maxY+1, minZ-1, maxZ+1)
-    #(minX_1, maxX_1, minY_1, maxY_1, minZ_1, maxZ_1) = (minX-1, maxX+1, minY-1, maxY+1, minZ-1, maxZ+1)
     print_info(VERB, "  Selection bounds are %s\n"%str((minX, maxX, minY, maxY, minZ, maxZ)) ) #dimensions of the resulting image
-
 
     ps1= 1.0/scale  # pixel size for the stencil, make sure it's a float division!
     ps2= 1.0        # pixel size for the image
@@ -238,7 +181,7 @@ def voxelizer_vol_naa(selection, scale):
     image.SetOrigin(0.0, 0.0, 0.0);
     image.SetExtent(minX, maxX, minY, maxY, minZ, maxZ);
     image.SetScalarTypeToUnsignedChar();
-    image.AllocateScalars(); #d: this causes blender to crash if not enough space can be allocated; how can we cach this C-error in Python to keep at least blender alive?
+    image.AllocateScalars(); #d: this causes blender to crash if not enough space can be allocated
     ##see patch: http://vtk.1045678.n5.nabble.com/Re-patch-for-turning-almost-all-VTK-errors-into-Python-exceptions-IMPROVED-td1251918.html
     # Mask the empty image with the image stencil.
     stencil = vtk.vtkImageStencil()
@@ -260,32 +203,25 @@ def voxelizer_surf_naa_vtkImplicitModeller(selection, scale, dist):
     # Get selection boundaries.
     (minX, maxX, minY, maxY, minZ, maxZ) = [int(x*scale) for x in selection.GetBounds()] #convert tuple of floats to ints 
     (minX, maxX, minY, maxY, minZ, maxZ) = (minX-1, maxX+1, minY-1, maxY+1, minZ-1, maxZ+1)
-    #(minX_1, maxX_1, minY_1, maxY_1, minZ_1, maxZ_1) = (minX-1, maxX+1, minY-1, maxY+1, minZ-1, maxZ+1)
     print_info(VERB, "  Selection bounds are %s\n"%str((minX, maxX, minY, maxY, minZ, maxZ)) ) #dimensions of the resulting image
 
     if (dist < 0):
         maxDistance= -dist/scale #SetMaximumDistance expects distance in mesh units, not output voxel size
     else:
         maxDistance= dist
-    #print_info(VERB, " maxDistance is %f\n"%(maxDistance)) #"thickness" of walls in output
+
    
     voxelizer = vtk.vtkImplicitModeller()
 
     voxelizer.SetInput(selection)
     voxelizer.SetSampleDimensions((-minX+maxX),(-minY+maxY),(-minZ+maxZ))
     print_info(VERB, "  SampleDimensions are %s\n"%str(((-minX+maxX),(-minY+maxY),(-minZ+maxZ)))) #dimensions of the resulting image
-    #voxelizer.SetModelBounds(minX, maxX, minY, maxY, minZ, maxZ)
     voxelizer.SetMaximumDistance(maxDistance) 
-    #print_info(VERB, " voxelizer.GetMaximumDistance is %f\n"%(voxelizer.GetMaximumDistance())) #"thickness" of walls in output
-    #voxelizer.ScaleToMaximumDistanceOn()
     voxelizer.ScaleToMaximumDistanceOff()
-    #voxelizer.SetOutputScalarTypeToUnsignedChar()
     voxelizer.CappingOff() 
-    #voxelizer.SetCapValue() #The CapValue is also used as an initial distance value at each point in the dataset.
     voxelizer.SetAdjustDistance(0)
     #voxelizer.SetProcessModeToPerCell()
     voxelizer.SetProcessModeToPerVoxel() #only PerVoxel is multithreaded
-    #print voxelizer
 
     add_progress_observer(voxelizer)
     voxelizer.Update()
@@ -316,14 +252,11 @@ def voxelizer_surf_naa_vtkVoxelModeller(selection, scale):
     voxelizer = vtk.vtkVoxelModeller()
 
     voxelizer.SetInput(selection)
-    voxelizer.SetModelBounds(OminX, OmaxX, OminY, OmaxY, OminZ, OmaxZ)#(minX, maxX, minY, maxY, minZ, maxZ)
+    voxelizer.SetModelBounds(OminX, OmaxX, OminY, OmaxY, OminZ, OmaxZ)
     voxelizer.SetSampleDimensions((-minX+maxX),(-minY+maxY),(-minZ+maxZ))
     print_info(VERB, "  SampleDimensions are %s\n"%str(((-minX+maxX),(-minY+maxY),(-minZ+maxZ)))) #dimensions of the resulting image
-    #voxelizer.SetMaximumDistance(10.0)	#seems to have no effect!
     voxelizer.SetForegroundValue(255)
     voxelizer.SetScalarTypeToUnsignedChar() #needs version of VTK > 5.4
-    #voxelizer.CappingOn() #The outer boundary of the structured point set can be assigned a particular value. outer boundary == convex hull ???
-    #voxelizer.SetCapValue() #The CapValue is also used as an initial distance value at each point in the dataset.
 
     add_progress_observer(voxelizer)
     voxelizer.Update()
@@ -338,32 +271,26 @@ def voxelizer_surf_aa(selection, scale, dist):
     # Get selection boundaries.
     (minX, maxX, minY, maxY, minZ, maxZ) = [int(x*scale) for x in selection.GetBounds()] #convert tuple of floats to ints 
     (minX, maxX, minY, maxY, minZ, maxZ) = (minX-1, maxX+1, minY-1, maxY+1, minZ-1, maxZ+1)
-    #(minX_1, maxX_1, minY_1, maxY_1, minZ_1, maxZ_1) = (minX-1, maxX+1, minY-1, maxY+1, minZ-1, maxZ+1)
     print_info(VERB, "  Selection bounds are %s\n"%str((minX, maxX, minY, maxY, minZ, maxZ)) ) #dimensions of the resulting image
 
     if (dist < 0):
         maxDistance= -dist/scale #SetMaximumDistance expects distance in mesh units, not output voxel size
     else:
         maxDistance= dist
-    #print_info(VERB, " maxDistance is %f\n"%(maxDistance)) #"thickness" of walls in output
+
    
     voxelizer = vtk.vtkImplicitModeller()
 
     voxelizer.SetInput(selection)
     voxelizer.SetSampleDimensions((-minX+maxX),(-minY+maxY),(-minZ+maxZ))
     print_info(VERB, "  SampleDimensions are %s\n"%str(((-minX+maxX),(-minY+maxY),(-minZ+maxZ)))) #dimensions of the resulting image
-    #voxelizer.SetModelBounds(minX, maxX, minY, maxY, minZ, maxZ)
     voxelizer.SetMaximumDistance(maxDistance) 
-    #print_info(VERB, " voxelizer.GetMaximumDistance is %f\n"%(voxelizer.GetMaximumDistance())) #"thickness" of walls in output
     voxelizer.ScaleToMaximumDistanceOn()
-    #voxelizer.ScaleToMaximumDistanceOff()
     voxelizer.SetOutputScalarTypeToUnsignedChar()
     voxelizer.CappingOff() 
-    #voxelizer.SetCapValue() #The CapValue is also used as an initial distance value at each point in the dataset.
     voxelizer.SetAdjustDistance(0)
     #voxelizer.SetProcessModeToPerCell()
     voxelizer.SetProcessModeToPerVoxel() #only PerVoxel is multithreaded
-    #print voxelizer
 
     add_progress_observer(voxelizer)
     voxelizer.Update()
@@ -377,14 +304,11 @@ def voxelizer_vol_aa(selection, scale): #vtkPartialVolumeModeller not yet includ
     # Get selection boundaries.
     (minX, maxX, minY, maxY, minZ, maxZ) = [int(x*scale) for x in selection.GetBounds()] #convert tuple of floats to ints 
     (minX, maxX, minY, maxY, minZ, maxZ) = (minX-1, maxX+1, minY-1, maxY+1, minZ-1, maxZ+1)
-    #(minX_1, maxX_1, minY_1, maxY_1, minZ_1, maxZ_1) = (minX-1, maxX+1, minY-1, maxY+1, minZ-1, maxZ+1)
     print_info(VERB, "  Selection bounds are %s\n"%str((minX, maxX, minY, maxY, minZ, maxZ)) ) #dimensions of the resulting image
 
     # ##build up a vtkUnstructuredGrid from vtkPolyData by tetrahedralization with vtkDelaunay3D
     # converter = vtk.vtkDelaunay3D()
-
     # converter.SetInput(selection)
-
     # add_progress_observer(converter)
     # converter.Update()
 
@@ -400,26 +324,10 @@ def voxelizer_vol_aa(selection, scale): #vtkPartialVolumeModeller not yet includ
     triangulator.SetInput(selection)
     triangulator.Update()
 
-    # ## cleanFilter not needed it seems
-    # cleanFilter= vtk.vtkCleanPolyData()
-    # cleanFilter.SetInputConnection(triangulator.GetOutputPort())
-    # cleanFilter.ConvertStripsToPolysOn()
-    # cleanFilter.ConvertPolysToLinesOn()
-    # cleanFilter.ConvertLinesToPointsOn()
-    # cleanFilter.PointMergingOn()
-    # cleanFilter.PieceInvariantOn()#load all into memory, makes result reproducealbe
-    # #add_progress_observer(cleanFilter)
-    # cleanFilter.Update()
+    ## cleanFilter not needed it seems
 
-    #selection= cleanFilter.GetOutput()
-    #selection= triangulator.GetOutput()
-
-    #VTKwriter = vtk.vtkXMLPolyDataWriter()#for *.vtp
     VTKwriter = vtk.vtkDataSetWriter()#for *.vtk
     VTKwriter.SetInputConnection(triangulator.GetOutputPort())
-    #VTKwriter.SetInputConnection(cleanFilter.GetOutputPort())
-    #VTKwriter.SetInput(cleanFilter.GetOutput())
-    #VTKwriter.SetInput(selection)
     VTKwriter.SetFileName(tetgen_in_fn)
     VTKwriter.SetFileTypeToBinary()#tetgen needs binary, ASCII is default!
     VTKwriter.Write()
@@ -437,19 +345,7 @@ def voxelizer_vol_aa(selection, scale): #vtkPartialVolumeModeller not yet includ
         #sys.exit(1)
         return
 
-    # cmd= vtkPartialVolumeModeller_progam + " " + tetgen_out_fn + " " + fn_out +  " %d %d %d"%(-minX+maxX, -minY+maxY, -minZ+maxZ)
-    # print cmd
-    # sys.stdout.flush()
-
-    # ret= os.system(cmd)
-    # if (ret): 
-    #     print "Voxelization failed! Return value of " + vtkPartialVolumeModeller_progam + ": %d"%ret
-    #     #sys.exit(1)
-    #     return
-    # return 
-
     ##read in tetgen output
-    #VTKreader = vtkXMLPolyDataReader()#for *.vtp
     VTKreader = vtk.vtkDataSetReader()#for *.vtk
     VTKreader.SetFileName(tetgen_out_fn)
     VTKreader.Update()
@@ -484,9 +380,8 @@ def main():
     if not scn.objects.context:
         return
 
-    #x=Draw.PupMenu('Blender VTK voxelizer%t|1: filled|2: surface only (quick)|3: surface only (artefact-free)|4: surface only ("anti-aliased")')
-    x=Draw.PupMenu('Blender VTK voxelizer%t|1: filled|2: surface only (quick)|3: surface only (artefact-free)|4: surface only ("anti-aliased")|5: filled ("anti-aliased")') #filled ("anti-aliased") not yet wrapped for python
-	#print x
+    x=Draw.PupMenu('Blender VTK voxelizer%t|1: filled|2: surface only (quick)|3: surface only (artefact-free)|4: surface only ("anti-aliased")|5: filled ("anti-aliased")')
+
     ts=time.time()
 
     # Create default Button objects.
