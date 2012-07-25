@@ -201,7 +201,7 @@ def fill_holes(selection, hole_size):
     
     #return fillHolesFilter.GetOutput()
 
-    ## cleanFilter not needed ?
+    ## cleanFilter needed! check with (vtk/voxelizers/voxelizer_vol_aa/test/torus_opened_10.blend) 
     cleanFilter= vtk.vtkCleanPolyData()
     cleanFilter.SetInputConnection(fillHolesFilter.GetOutputPort())
     add_progress_observer(cleanFilter)
@@ -210,7 +210,8 @@ def fill_holes(selection, hole_size):
     return cleanFilter.GetOutput()
 
 def voxelizer_vol_naa(selection, scale):
-    # voxelize all objects of the selction according to specified scaling of the blender units
+    ## volume voxelization not anti-aliased
+    ## voxelize all objects of the selction according to specified scaling of the blender units
     
     # Get selection boundaries.
     (minX, maxX, minY, maxY, minZ, maxZ) = [int(x*scale) for x in selection.GetBounds()] #convert tuple of floats to ints 
@@ -218,19 +219,12 @@ def voxelizer_vol_naa(selection, scale):
     #(minX_1, maxX_1, minY_1, maxY_1, minZ_1, maxZ_1) = (minX-1, maxX+1, minY-1, maxY+1, minZ-1, maxZ+1)
     print_info(VERB, "  Selection bounds are %s\n"%str((minX, maxX, minY, maxY, minZ, maxZ)) ) #dimensions of the resulting image
 
-    # # vtkTriangleFilter ment to be used instead? not needed for vtkPolyDataToImageStencil
-    # stripper = vtk.vtkStripper()
-    # stripper.SetInput(selection)
-    # stripper.Update()
 
     ps1= 1.0/scale  # pixel size for the stencil, make sure it's a float division!
     ps2= 1.0        # pixel size for the image
 
-    # Convert a surface mesh into an image stencil that can be used to mask an 
-    # image with vtkImageStencil.
+    ## Convert a surface mesh into an image stencil that can be used to mask an image with vtkImageStencil.
     polyToStencilFilter = vtk.vtkPolyDataToImageStencil()
-    #polyToStencilFilter.SetInputConnection(stripper.GetOutputPort())
-    #polyToStencilFilter.SetInput(stripper.GetOutput())
     polyToStencilFilter.SetInput(selection)
     polyToStencilFilter.SetOutputWholeExtent(minX, maxX, minY, maxY, minZ, maxZ)
     polyToStencilFilter.SetOutputSpacing(ps1, ps1, ps1)
@@ -260,6 +254,7 @@ def voxelizer_vol_naa(selection, scale):
 
 
 def voxelizer_surf_naa_vtkImplicitModeller(selection, scale, dist):
+    ## surface voxelization not anti-aliased (quick but possibly with artefacts)
     # voxelize all objects of the selction according to specified scaling of the blender units
     
     # Get selection boundaries.
@@ -283,7 +278,7 @@ def voxelizer_surf_naa_vtkImplicitModeller(selection, scale, dist):
     voxelizer.SetMaximumDistance(maxDistance) 
     #print_info(VERB, " voxelizer.GetMaximumDistance is %f\n"%(voxelizer.GetMaximumDistance())) #"thickness" of walls in output
     #voxelizer.ScaleToMaximumDistanceOn()
-    #voxelizer.ScaleToMaximumDistanceOff()
+    voxelizer.ScaleToMaximumDistanceOff()
     #voxelizer.SetOutputScalarTypeToUnsignedChar()
     voxelizer.CappingOff() 
     #voxelizer.SetCapValue() #The CapValue is also used as an initial distance value at each point in the dataset.
@@ -309,6 +304,7 @@ def voxelizer_surf_naa_vtkImplicitModeller(selection, scale, dist):
 
 
 def voxelizer_surf_naa_vtkVoxelModeller(selection, scale):
+    ## surface voxelization not anti-aliased (slow but without artefacts)
     # voxelize all objects of the selction according to specified scaling of the blender units
     
     # Get selection boundaries.
@@ -336,6 +332,7 @@ def voxelizer_surf_naa_vtkVoxelModeller(selection, scale):
  
 
 def voxelizer_surf_aa(selection, scale, dist):
+    ## surface voxelization anti-aliased (quick but possibly with artefacts)
     # voxelize all objects of the selction according to specified scaling of the blender units
     
     # Get selection boundaries.
@@ -375,6 +372,7 @@ def voxelizer_surf_aa(selection, scale, dist):
 
 
 def voxelizer_vol_aa(selection, scale): #vtkPartialVolumeModeller not yet included in standart vtk release
+    ## volume voxelization anti-aliased (slow, possibly with artefacts)
 
     # Get selection boundaries.
     (minX, maxX, minY, maxY, minZ, maxZ) = [int(x*scale) for x in selection.GetBounds()] #convert tuple of floats to ints 
@@ -402,7 +400,7 @@ def voxelizer_vol_aa(selection, scale): #vtkPartialVolumeModeller not yet includ
     triangulator.SetInput(selection)
     triangulator.Update()
 
-    # ## cleanFilter not needed ?
+    # ## cleanFilter not needed it seems
     # cleanFilter= vtk.vtkCleanPolyData()
     # cleanFilter.SetInputConnection(triangulator.GetOutputPort())
     # cleanFilter.ConvertStripsToPolysOn()
@@ -414,21 +412,14 @@ def voxelizer_vol_aa(selection, scale): #vtkPartialVolumeModeller not yet includ
     # cleanFilter.Update()
 
     #selection= cleanFilter.GetOutput()
-    selection= triangulator.GetOutput()
-    # num_open_edges = get_num_open_edges(selection)
-    # if num_open_edges > 0:
-    #     print_info(VERB, "extra: Found %d open edge(s) after filling holes. This should not happen\n"%num_open_edges)
-    #     Draw.PupMenu("extra: Found %d open edge(s) after filling holes. This should not happen. Voxelization aborted.%%t"%num_open_edges)
-    # else:
-    #     print_info(VERB, "extra: Found no open edges after filling holes.\n")
-    #     Draw.PupMenu("extra: Found no open edges after filling holes.")
+    #selection= triangulator.GetOutput()
 
     #VTKwriter = vtk.vtkXMLPolyDataWriter()#for *.vtp
     VTKwriter = vtk.vtkDataSetWriter()#for *.vtk
-    #VTKwriter.SetInputConnection(triangulator.GetOutputPort())
+    VTKwriter.SetInputConnection(triangulator.GetOutputPort())
     #VTKwriter.SetInputConnection(cleanFilter.GetOutputPort())
     #VTKwriter.SetInput(cleanFilter.GetOutput())
-    VTKwriter.SetInput(selection)
+    #VTKwriter.SetInput(selection)
     VTKwriter.SetFileName(tetgen_in_fn)
     VTKwriter.SetFileTypeToBinary()#tetgen needs binary, ASCII is default!
     VTKwriter.Write()
@@ -455,7 +446,6 @@ def voxelizer_vol_aa(selection, scale): #vtkPartialVolumeModeller not yet includ
     #     print "Voxelization failed! Return value of " + vtkPartialVolumeModeller_progam + ": %d"%ret
     #     #sys.exit(1)
     #     return
-
     # return 
 
     ##read in tetgen output
