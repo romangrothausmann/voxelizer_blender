@@ -128,8 +128,8 @@ def blender2vtk(blender_selection):
     cleanFilter.ConvertStripsToPolysOn()
     cleanFilter.ConvertPolysToLinesOn()
     cleanFilter.ConvertLinesToPointsOn()
-    cleanFilter.PointMergingOn()#has to be on for merging boundary edges
-    cleanFilter.PieceInvariantOn()#load all into memory, makes result reproducealbe
+    cleanFilter.PointMergingOn()  #has to be on for merging boundary edges
+    cleanFilter.PieceInvariantOn()  #load all into memory, makes result reproducealbe
     add_progress_observer(cleanFilter)
     cleanFilter.Update()
 
@@ -146,8 +146,7 @@ def fill_holes(selection, hole_size):
     fillHolesFilter.SetHoleSize(hole_size)
     add_progress_observer(fillHolesFilter)
     fillHolesFilter.Update()
-    
-    ## cleanFilter needed! 
+
     cleanFilter= vtk.vtkCleanPolyData()
     cleanFilter.SetInputConnection(fillHolesFilter.GetOutputPort())
     add_progress_observer(cleanFilter)
@@ -156,7 +155,7 @@ def fill_holes(selection, hole_size):
     return cleanFilter.GetOutput()
 
 def voxelizer_vol_naa(selection, scale):
-    ## volume voxelization not anti-aliased
+    """ volume voxelization not anti-aliased """
     
     # Get selection boundaries.
     (minX, maxX, minY, maxY, minZ, maxZ) = [int(x*scale) for x in selection.GetBounds()] #convert tuple of floats to ints 
@@ -181,7 +180,7 @@ def voxelizer_vol_naa(selection, scale):
     image.SetOrigin(0.0, 0.0, 0.0);
     image.SetExtent(minX, maxX, minY, maxY, minZ, maxZ);
     image.SetScalarTypeToUnsignedChar();
-    image.AllocateScalars(); #d: this causes blender to crash if not enough space can be allocated
+    image.AllocateScalars(); # TODO: this causes blender to crash if not enough space can be allocated
     ##see patch: http://vtk.1045678.n5.nabble.com/Re-patch-for-turning-almost-all-VTK-errors-into-Python-exceptions-IMPROVED-td1251918.html
     # Mask the empty image with the image stencil.
     stencil = vtk.vtkImageStencil()
@@ -197,13 +196,13 @@ def voxelizer_vol_naa(selection, scale):
 
 
 def voxelizer_surf_naa_vtkImplicitModeller(selection, scale, dist):
-    ## surface voxelization not anti-aliased (quick but possibly with artefacts)
-    # voxelize all objects of the selction according to specified scaling of the blender units
+    """ surface voxelization not anti-aliased (quick but possibly with artefacts).
+        Voxelize all objects of the selction according to specified scaling of the blender units. """
     
     # Get selection boundaries.
-    (minX, maxX, minY, maxY, minZ, maxZ) = [int(x*scale) for x in selection.GetBounds()] #convert tuple of floats to ints 
+    (minX, maxX, minY, maxY, minZ, maxZ) = [int(x*scale) for x in selection.GetBounds()]
     (minX, maxX, minY, maxY, minZ, maxZ) = (minX-1, maxX+1, minY-1, maxY+1, minZ-1, maxZ+1)
-    print_info(VERB, "  Selection bounds are %s\n"%str((minX, maxX, minY, maxY, minZ, maxZ)) ) #dimensions of the resulting image
+    print_info(VERB, "  Selection bounds are %s\n"%str((minX, maxX, minY, maxY, minZ, maxZ)) )
 
     if (dist < 0):
         maxDistance= -dist/scale #SetMaximumDistance expects distance in mesh units, not output voxel size
@@ -215,7 +214,7 @@ def voxelizer_surf_naa_vtkImplicitModeller(selection, scale, dist):
 
     voxelizer.SetInput(selection)
     voxelizer.SetSampleDimensions((-minX+maxX),(-minY+maxY),(-minZ+maxZ))
-    print_info(VERB, "  SampleDimensions are %s\n"%str(((-minX+maxX),(-minY+maxY),(-minZ+maxZ)))) #dimensions of the resulting image
+    print_info(VERB, "  SampleDimensions are %s\n"%str(((-minX+maxX),(-minY+maxY),(-minZ+maxZ))))
     voxelizer.SetMaximumDistance(maxDistance) 
     voxelizer.ScaleToMaximumDistanceOff()
     voxelizer.CappingOff() 
@@ -240,23 +239,22 @@ def voxelizer_surf_naa_vtkImplicitModeller(selection, scale, dist):
 
 
 def voxelizer_surf_naa_vtkVoxelModeller(selection, scale):
-    ## surface voxelization not anti-aliased (slow but without artefacts)
-    # voxelize all objects of the selction according to specified scaling of the blender units
+    """ Surface voxelization not anti-aliased (slow but without artefacts).
+        Voxelize all objects of the selction according to specified scaling of the blender units. """
     
     # Get selection boundaries.
-    (OminX, OmaxX, OminY, OmaxY, OminZ, OmaxZ) = [x for x in selection.GetBounds()] #convert tuple of floats to ints 
-    (minX, maxX, minY, maxY, minZ, maxZ) = [int(x*scale) for x in selection.GetBounds()] #scale and convert tuple of floats to ints 
+    (OminX, OmaxX, OminY, OmaxY, OminZ, OmaxZ) = [x for x in selection.GetBounds()] 
+    (minX, maxX, minY, maxY, minZ, maxZ) = [int(x*scale) for x in selection.GetBounds()]
     (minX, maxX, minY, maxY, minZ, maxZ) = (minX-1, maxX+1, minY-1, maxY+1, minZ-1, maxZ+1)
-    print_info(VERB, "  Selection bounds are %s\n"%str((minX, maxX, minY, maxY, minZ, maxZ)) ) #dimensions of the resulting image
-
+    print_info(VERB, "  Selection bounds are %s\n"%str((minX, maxX, minY, maxY, minZ, maxZ)) )
     voxelizer = vtk.vtkVoxelModeller()
 
     voxelizer.SetInput(selection)
     voxelizer.SetModelBounds(OminX, OmaxX, OminY, OmaxY, OminZ, OmaxZ)
     voxelizer.SetSampleDimensions((-minX+maxX),(-minY+maxY),(-minZ+maxZ))
-    print_info(VERB, "  SampleDimensions are %s\n"%str(((-minX+maxX),(-minY+maxY),(-minZ+maxZ)))) #dimensions of the resulting image
+    print_info(VERB, "  SampleDimensions are %s\n"%str(((-minX+maxX),(-minY+maxY),(-minZ+maxZ)))) 
     voxelizer.SetForegroundValue(255)
-    voxelizer.SetScalarTypeToUnsignedChar() #needs version of VTK > 5.4
+    voxelizer.SetScalarTypeToUnsignedChar() #needs VTK version > 5.4
 
     add_progress_observer(voxelizer)
     voxelizer.Update()
@@ -265,13 +263,13 @@ def voxelizer_surf_naa_vtkVoxelModeller(selection, scale):
  
 
 def voxelizer_surf_aa(selection, scale, dist):
-    ## surface voxelization anti-aliased (quick but possibly with artefacts)
-    # voxelize all objects of the selction according to specified scaling of the blender units
+    """ Surface voxelization anti-aliased (quick but possibly with artefacts).
+        Voxelize all objects of the selction according to specified scaling of the blender units. """
     
     # Get selection boundaries.
-    (minX, maxX, minY, maxY, minZ, maxZ) = [int(x*scale) for x in selection.GetBounds()] #convert tuple of floats to ints 
+    (minX, maxX, minY, maxY, minZ, maxZ) = [int(x*scale) for x in selection.GetBounds()]
     (minX, maxX, minY, maxY, minZ, maxZ) = (minX-1, maxX+1, minY-1, maxY+1, minZ-1, maxZ+1)
-    print_info(VERB, "  Selection bounds are %s\n"%str((minX, maxX, minY, maxY, minZ, maxZ)) ) #dimensions of the resulting image
+    print_info(VERB, "  Selection bounds are %s\n"%str((minX, maxX, minY, maxY, minZ, maxZ)) )
 
     if (dist < 0):
         maxDistance= -dist/scale #SetMaximumDistance expects distance in mesh units, not output voxel size
@@ -283,14 +281,14 @@ def voxelizer_surf_aa(selection, scale, dist):
 
     voxelizer.SetInput(selection)
     voxelizer.SetSampleDimensions((-minX+maxX),(-minY+maxY),(-minZ+maxZ))
-    print_info(VERB, "  SampleDimensions are %s\n"%str(((-minX+maxX),(-minY+maxY),(-minZ+maxZ)))) #dimensions of the resulting image
+    print_info(VERB, "  SampleDimensions are %s\n"%str(((-minX+maxX),(-minY+maxY),(-minZ+maxZ))))
     voxelizer.SetMaximumDistance(maxDistance) 
     voxelizer.ScaleToMaximumDistanceOn()
     voxelizer.SetOutputScalarTypeToUnsignedChar()
     voxelizer.CappingOff() 
     voxelizer.SetAdjustDistance(0)
     #voxelizer.SetProcessModeToPerCell()
-    voxelizer.SetProcessModeToPerVoxel() #only PerVoxel is multithreaded
+    voxelizer.SetProcessModeToPerVoxel()
 
     add_progress_observer(voxelizer)
     voxelizer.Update()
@@ -299,12 +297,12 @@ def voxelizer_surf_aa(selection, scale, dist):
 
 
 def voxelizer_vol_aa(selection, scale): #vtkPartialVolumeModeller not yet included in standart vtk release
-    ## volume voxelization anti-aliased (slow, possibly with artefacts)
+    """ volume voxelization anti-aliased (slow, possibly with artefacts). """
 
     # Get selection boundaries.
-    (minX, maxX, minY, maxY, minZ, maxZ) = [int(x*scale) for x in selection.GetBounds()] #convert tuple of floats to ints 
+    (minX, maxX, minY, maxY, minZ, maxZ) = [int(x*scale) for x in selection.GetBounds()]
     (minX, maxX, minY, maxY, minZ, maxZ) = (minX-1, maxX+1, minY-1, maxY+1, minZ-1, maxZ+1)
-    print_info(VERB, "  Selection bounds are %s\n"%str((minX, maxX, minY, maxY, minZ, maxZ)) ) #dimensions of the resulting image
+    print_info(VERB, "  Selection bounds are %s\n"%str((minX, maxX, minY, maxY, minZ, maxZ)) )
 
     # ##build up a vtkUnstructuredGrid from vtkPolyData by tetrahedralization with vtkDelaunay3D
     # converter = vtk.vtkDelaunay3D()
@@ -312,29 +310,26 @@ def voxelizer_vol_aa(selection, scale): #vtkPartialVolumeModeller not yet includ
     # add_progress_observer(converter)
     # converter.Update()
 
-    ##build up a vtkUnstructuredGrid from vtkPolyData by tetrahedralization with tetgen
-    
+    ##build up a vtkUnstructuredGrid from vtkPolyData by tetrahedralization with tetgen.
     tetgen_in_fn="/tmp/voxelizer-tetgen_in.vtk"
     tetgen_out_fn="/tmp/voxelizer-tetgen_in.1.vtk"
 
     vtkPartialVolumeModeller_progam="voxelizer_aa_06_for_blender-voxelizer"
 
-    ##tetgen can only handle triangles, blender also supports quads
+    ##TetGen can only handle triangles, blender also supports quads.
     triangulator= vtk.vtkTriangleFilter()
     triangulator.SetInput(selection)
     triangulator.Update()
 
-    ## cleanFilter not needed it seems
-
-    VTKwriter = vtk.vtkDataSetWriter()#for *.vtk
+    ## cleanFilter not needed it seems.
+    VTKwriter = vtk.vtkDataSetWriter()  #for *.vtk
     VTKwriter.SetInputConnection(triangulator.GetOutputPort())
     VTKwriter.SetFileName(tetgen_in_fn)
-    VTKwriter.SetFileTypeToBinary()#tetgen needs binary, ASCII is default!
+    VTKwriter.SetFileTypeToBinary()  #TetGen needs binary, ASCII is default!
     VTKwriter.Write()
     VTKwriter.Update()
 
-    ####Now run tetgen externally
-    
+    ####Now run TetGen externally.
     cmd= "tetgen -q -K -BNEF -Q" + " " + tetgen_in_fn #-d creates convex hull!!!
     print cmd
     sys.stdout.flush()
@@ -345,18 +340,18 @@ def voxelizer_vol_aa(selection, scale): #vtkPartialVolumeModeller not yet includ
         #sys.exit(1)
         return
 
-    ##read in tetgen output
+    ##read in TetGen output.
     VTKreader = vtk.vtkDataSetReader()#for *.vtk
     VTKreader.SetFileName(tetgen_out_fn)
     VTKreader.Update()
     print_info(VERB, "  Read %s\n"%tetgen_out_fn)
 
-    ##do the voxelization with vtkPartialVolumeModeller
+    ##Do the voxelization with vtkPartialVolumeModeller.
     voxelizer = vtk.vtkPartialVolumeModeller()
 
     voxelizer.SetModelBounds(selection.GetBounds())
     voxelizer.SetSampleDimensions((-minX+maxX),(-minY+maxY),(-minZ+maxZ))
-    print_info(VERB, "  SampleDimensions are %s\n"%str(((-minX+maxX),(-minY+maxY),(-minZ+maxZ)))) #dimensions of the resulting image
+    print_info(VERB, "  SampleDimensions are %s\n"%str(((-minX+maxX),(-minY+maxY),(-minZ+maxZ))))
     #voxelizer.SetInputConnection(converter.GetOutputPort())
     voxelizer.SetInputConnection(VTKreader.GetOutputPort())
 
