@@ -180,7 +180,7 @@ def voxelizer_vol_naa(selection, scale):
     image.SetOrigin(0.0, 0.0, 0.0);
     image.SetExtent(minX, maxX, minY, maxY, minZ, maxZ);
     image.SetScalarTypeToUnsignedChar();
-    image.AllocateScalars(); # TODO: this causes blender to crash if not enough space can be allocated
+    image.AllocateScalars(); # this causes blender to crash if not enough space can be allocated
     ##see patch: http://vtk.1045678.n5.nabble.com/Re-patch-for-turning-almost-all-VTK-errors-into-Python-exceptions-IMPROVED-td1251918.html
     # Mask the empty image with the image stencil.
     stencil = vtk.vtkImageStencil()
@@ -288,7 +288,7 @@ def voxelizer_surf_aa(selection, scale, dist):
     voxelizer.CappingOff() 
     voxelizer.SetAdjustDistance(0)
     #voxelizer.SetProcessModeToPerCell()
-    voxelizer.SetProcessModeToPerVoxel()
+    voxelizer.SetProcessModeToPerVoxel() #only PerVoxel is multithreaded
 
     add_progress_observer(voxelizer)
     voxelizer.Update()
@@ -296,7 +296,7 @@ def voxelizer_surf_aa(selection, scale, dist):
     return voxelizer.GetOutput()
 
 
-def voxelizer_vol_aa(selection, scale): #vtkPartialVolumeModeller not yet included in standart vtk release
+def voxelizer_vol_aa(selection, scale): #vtkPartialVolumeModeller not yet included in standard vtk release
     """ volume voxelization anti-aliased (slow, possibly with artefacts). """
 
     # Get selection boundaries.
