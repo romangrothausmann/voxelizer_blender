@@ -1,6 +1,14 @@
 #!BPY
 # -*- coding: iso-8859-15 -*-
 
+######################################################################################
+## We hereby grant permission to use the program and the sourcecode under the       ##
+## condition, that, when its functionality or the idea behind the implementation is ##
+## used, the article in the Midas Journal (URL) describing this contribution is     ##
+## properly cited.                                                                  ##
+######################################################################################
+
+
 """
 Name: 'Voxelizer_comb'
 Blender: 249b
