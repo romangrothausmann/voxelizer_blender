@@ -8,6 +8,7 @@
 ## properly cited.                                                                  ##
 ######################################################################################
 
+## 11: changes for vtk-6.x
 
 """
 Name: 'Voxelizer_comb'
@@ -16,9 +17,9 @@ Group: 'Object'
 Tooltip: 'Voxelizes selected meshes'
 """
 __author__ = ["Roman Grothausmann and Julien Gout"]
-__version__ = "1.0"
+__version__ = "1.1"
 __bpydoc__ = """\
-The script voxelizes slected meshes into a voxel representation and saves it to a MetaFile (*.mhd). The image resolution is chosen one-to-one to blender units and is scaled by the specified factor. Even open meshes can be voxelized, but can result in artefacts.
+The script voxelizes slected meshes into a voxel representation and saves it to a MetaFile (MHA/MHD). The image resolution is chosen one-to-one to blender units and is scaled by the specified factor. Even open meshes can be voxelized, but can result in artefacts.
 """
 
 
@@ -88,7 +89,7 @@ def get_num_open_edges(sampleMesh):
     featureEdges.FeatureEdgesOff()
     featureEdges.BoundaryEdgesOn()
     featureEdges.NonManifoldEdgesOn()
-    featureEdges.SetInput(sampleMesh)
+    featureEdges.SetInputData(sampleMesh)
     
     add_progress_observer(featureEdges)
     featureEdges.Update()
@@ -98,7 +99,7 @@ def get_num_open_edges(sampleMesh):
 def write_image(image, filename):
     """Write vtk image data to file."""
     aWriter = vtk.vtkMetaImageWriter()
-    aWriter.SetInput(image)
+    aWriter.SetInputData(image)
     aWriter.SetFileName(filename)
     aWriter.SetFileDimensionality(3) #blender only knows 3D
     aWriter.SetCompression(False)
@@ -118,7 +119,7 @@ def blender2vtk(blender_selection):
         # transform local coordinates to world coordinates.
         bmesh.transform(meshobject.matrix, recalc_normals=True)
         polydata = VTKBlender.BlenderToPolyData(bmesh)
-        appendFilter.AddInput(polydata) #under C++ it is AddInputData(polydata)
+        appendFilter.AddInputData(polydata) #under C++ it is AddInputData(polydata)
 
     appendFilter.Update()
 
@@ -150,7 +151,7 @@ def fill_holes(selection, hole_size):
 
     fillHolesFilter= vtk.vtkFillHolesFilter()
 
-    fillHolesFilter.SetInput(selection)
+    fillHolesFilter.SetInputData(selection)
     fillHolesFilter.SetHoleSize(hole_size)
     add_progress_observer(fillHolesFilter)
     fillHolesFilter.Update()
@@ -175,7 +176,7 @@ def voxelizer_vol_naa(selection, scale):
 
     ## Convert a surface mesh into an image stencil that can be used to mask an image with vtkImageStencil.
     polyToStencilFilter = vtk.vtkPolyDataToImageStencil()
-    polyToStencilFilter.SetInput(selection)
+    polyToStencilFilter.SetInputData(selection)
     polyToStencilFilter.SetOutputWholeExtent(minX, maxX, minY, maxY, minZ, maxZ)
     polyToStencilFilter.SetOutputSpacing(ps1, ps1, ps1)
     polyToStencilFilter.SetOutputOrigin(0.0, 0.0, 0.0)
@@ -187,13 +188,15 @@ def voxelizer_vol_naa(selection, scale):
     image.SetSpacing(ps2, ps2, ps2);
     image.SetOrigin(0.0, 0.0, 0.0);
     image.SetExtent(minX, maxX, minY, maxY, minZ, maxZ);
-    image.SetScalarTypeToUnsignedChar();
-    image.AllocateScalars(); # this causes blender to crash if not enough space can be allocated
+    # image.SetScalarTypeToUnsignedChar();
+    # image.AllocateScalars(); # this causes blender to crash if not enough space can be allocated
     ##see patch: http://vtk.1045678.n5.nabble.com/Re-patch-for-turning-almost-all-VTK-errors-into-Python-exceptions-IMPROVED-td1251918.html
+    image.AllocateScalars(vtk.VTK_UNSIGNED_CHAR, 1) #vtk-6.x
     # Mask the empty image with the image stencil.
     stencil = vtk.vtkImageStencil()
-    stencil.SetInput(image)
-    stencil.SetStencil(polyToStencilFilter.GetOutput())
+    stencil.SetInputData(image)
+    #stencil.SetStencil(polyToStencilFilter.GetOutput())
+    stencil.SetStencilConnection(polyToStencilFilter.GetOutputPort()) #vtk-6.x
     stencil.ReverseStencilOn()
     stencil.SetBackgroundValue(255)
 
@@ -220,7 +223,7 @@ def voxelizer_surf_naa_vtkImplicitModeller(selection, scale, dist):
    
     voxelizer = vtk.vtkImplicitModeller()
 
-    voxelizer.SetInput(selection)
+    voxelizer.SetInputData(selection)
     voxelizer.SetSampleDimensions((-minX+maxX),(-minY+maxY),(-minZ+maxZ))
     print_info(VERB, "  SampleDimensions are %s\n"%str(((-minX+maxX),(-minY+maxY),(-minZ+maxZ))))
     voxelizer.SetMaximumDistance(maxDistance) 
@@ -257,7 +260,7 @@ def voxelizer_surf_naa_vtkVoxelModeller(selection, scale):
     print_info(VERB, "  Selection bounds are %s\n"%str((minX, maxX, minY, maxY, minZ, maxZ)) )
     voxelizer = vtk.vtkVoxelModeller()
 
-    voxelizer.SetInput(selection)
+    voxelizer.SetInputData(selection)
     voxelizer.SetModelBounds(OminX, OmaxX, OminY, OmaxY, OminZ, OmaxZ)
     voxelizer.SetSampleDimensions((-minX+maxX),(-minY+maxY),(-minZ+maxZ))
     print_info(VERB, "  SampleDimensions are %s\n"%str(((-minX+maxX),(-minY+maxY),(-minZ+maxZ)))) 
@@ -287,7 +290,7 @@ def voxelizer_surf_aa(selection, scale, dist):
    
     voxelizer = vtk.vtkImplicitModeller()
 
-    voxelizer.SetInput(selection)
+    voxelizer.SetInputData(selection)
     voxelizer.SetSampleDimensions((-minX+maxX),(-minY+maxY),(-minZ+maxZ))
     print_info(VERB, "  SampleDimensions are %s\n"%str(((-minX+maxX),(-minY+maxY),(-minZ+maxZ))))
     voxelizer.SetMaximumDistance(maxDistance) 
@@ -314,7 +317,7 @@ def voxelizer_vol_aa(selection, scale): #vtkPartialVolumeModeller not yet includ
 
     # ##build up a vtkUnstructuredGrid from vtkPolyData by tetrahedralization with vtkDelaunay3D
     # converter = vtk.vtkDelaunay3D()
-    # converter.SetInput(selection)
+    # converter.SetInputData(selection)
     # add_progress_observer(converter)
     # converter.Update()
 
@@ -326,7 +329,7 @@ def voxelizer_vol_aa(selection, scale): #vtkPartialVolumeModeller not yet includ
 
     ##TetGen can only handle triangles, blender also supports quads.
     triangulator= vtk.vtkTriangleFilter()
-    triangulator.SetInput(selection)
+    triangulator.SetInputData(selection)
     triangulator.Update()
 
     ## cleanFilter not needed it seems.
@@ -388,7 +391,7 @@ def main():
     ts=time.time()
 
     # Create default Button objects.
-    T_FName = Draw.Create("voxelizer_out.mhd")
+    T_FName = Draw.Create("voxelizer_out.mha")
     T_Scale = Draw.Create(1.0)   
     T_Holes = Draw.Create(10.0)   
     T_Check = Draw.Create(0)     
