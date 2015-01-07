@@ -9,6 +9,7 @@
 ######################################################################################
 
 ## 11: changes for vtk-6.x
+## 12: moved from vtkImageStencil to vtkImageStencilToImage (no need to init an image any more, already in VTK-5.10)
 
 """
 Name: 'Voxelizer_comb'
@@ -17,7 +18,7 @@ Group: 'Object'
 Tooltip: 'Voxelizes selected meshes'
 """
 __author__ = ["Roman Grothausmann and Julien Gout"]
-__version__ = "1.1"
+__version__ = "1.2"
 __bpydoc__ = """\
 The script voxelizes slected meshes into a voxel representation and saves it to a MetaFile (MHA/MHD). The image resolution is chosen one-to-one to blender units and is scaled by the specified factor. Even open meshes can be voxelized, but can result in artefacts.
 """
@@ -183,27 +184,16 @@ def voxelizer_vol_naa(selection, scale):
     add_progress_observer(polyToStencilFilter)
     polyToStencilFilter.Update()
     
-    # Create an empty (3D) image of appropriate size.
-    image = vtk.vtkImageData();
-    image.SetSpacing(ps2, ps2, ps2);
-    image.SetOrigin(0.0, 0.0, 0.0);
-    image.SetExtent(minX, maxX, minY, maxY, minZ, maxZ);
-    # image.SetScalarTypeToUnsignedChar();
-    # image.AllocateScalars(); # this causes blender to crash if not enough space can be allocated
-    ##see patch: http://vtk.1045678.n5.nabble.com/Re-patch-for-turning-almost-all-VTK-errors-into-Python-exceptions-IMPROVED-td1251918.html
-    image.AllocateScalars(vtk.VTK_UNSIGNED_CHAR, 1) #vtk-6.x
-    # Mask the empty image with the image stencil.
-    stencil = vtk.vtkImageStencil()
-    stencil.SetInputData(image)
-    #stencil.SetStencil(polyToStencilFilter.GetOutput())
-    stencil.SetStencilConnection(polyToStencilFilter.GetOutputPort()) #vtk-6.x
-    stencil.ReverseStencilOn()
-    stencil.SetBackgroundValue(255)
+    ## create a binary image from the stencil
+    stencil2img = vtk.vtkImageStencilToImage()
+    stencil2img.SetInputConnection(polyToStencilFilter.GetOutputPort()) #vtk-6.x
+    stencil2img.SetOutsideValue(0)
+    stencil2img.SetInsideValue(255)
 
-    add_progress_observer(stencil)
-    stencil.Update()
+    add_progress_observer(stencil2img)
+    stencil2img.Update()
 
-    return stencil.GetOutput()
+    return stencil2img.GetOutput()
 
 
 def voxelizer_surf_naa_vtkImplicitModeller(selection, scale, dist):
@@ -254,14 +244,13 @@ def voxelizer_surf_naa_vtkVoxelModeller(selection, scale):
         Voxelize all objects of the selction according to specified scaling of the blender units. """
     
     # Get selection boundaries.
-    (OminX, OmaxX, OminY, OmaxY, OminZ, OmaxZ) = [x for x in selection.GetBounds()] 
     (minX, maxX, minY, maxY, minZ, maxZ) = [int(x*scale) for x in selection.GetBounds()]
     (minX, maxX, minY, maxY, minZ, maxZ) = (minX-1, maxX+1, minY-1, maxY+1, minZ-1, maxZ+1)
     print_info(VERB, "  Selection bounds are %s\n"%str((minX, maxX, minY, maxY, minZ, maxZ)) )
     voxelizer = vtk.vtkVoxelModeller()
 
     voxelizer.SetInputData(selection)
-    voxelizer.SetModelBounds(OminX, OmaxX, OminY, OmaxY, OminZ, OmaxZ)
+    voxelizer.SetModelBounds(selection.GetBounds())
     voxelizer.SetSampleDimensions((-minX+maxX),(-minY+maxY),(-minZ+maxZ))
     print_info(VERB, "  SampleDimensions are %s\n"%str(((-minX+maxX),(-minY+maxY),(-minZ+maxZ)))) 
     voxelizer.SetForegroundValue(255)
@@ -325,8 +314,6 @@ def voxelizer_vol_aa(selection, scale): #vtkPartialVolumeModeller not yet includ
     tetgen_in_fn="/tmp/voxelizer-tetgen_in.vtk"
     tetgen_out_fn="/tmp/voxelizer-tetgen_in.1.vtk"
 
-    vtkPartialVolumeModeller_progam="voxelizer_aa_06_for_blender-voxelizer"
-
     ##TetGen can only handle triangles, blender also supports quads.
     triangulator= vtk.vtkTriangleFilter()
     triangulator.SetInputData(selection)
@@ -341,7 +328,7 @@ def voxelizer_vol_aa(selection, scale): #vtkPartialVolumeModeller not yet includ
     VTKwriter.Update()
 
     ####Now run TetGen externally.
-    cmd= "tetgen -q -K -BNEF -Q" + " " + tetgen_in_fn #-d creates convex hull!!!
+    cmd= "tetgen -q -k -BNEF -Q" + " " + tetgen_in_fn #-d creates convex hull!!! #tetgen>=1.5
     print cmd
     sys.stdout.flush()
 
@@ -375,6 +362,7 @@ def voxelizer_vol_aa(selection, scale): #vtkPartialVolumeModeller not yet includ
     shiftScale.SetScale(255.0)
     shiftScale.SetOutputScalarTypeToUnsignedChar()
     shiftScale.SetInputConnection(voxelizer.GetOutputPort())
+    shiftScale.Update()
 
     return shiftScale.GetOutput()
 
@@ -502,8 +490,6 @@ def main():
 
     if   x==1:
         image= voxelizer_vol_naa(selection, T_Scale.val)
-        Window.WaitCursor(0)
-        Draw.PupMenu("Increasing the scale factor can help if the result contains artefacts.%t|Continue")   
     elif x==2:
         image= voxelizer_surf_naa_vtkImplicitModeller(selection, T_Scale.val, T_Dist.val)
     elif x==3:
